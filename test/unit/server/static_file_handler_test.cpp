@@ -174,3 +174,182 @@ TEST(StaticFileHandlerTest, HandleReturnsBadRequestForTraversal)
 
 	EXPECT_EQ(400, handler.handle(request, config).getStatusCode());
 }
+
+// Scenario: a regular file exists below the location root.
+//   Given : location "/" rooted at "www"
+//   When  : "/assets/style.css" is handled
+//   Then  : the file body and CSS content type are returned
+TEST(StaticFileHandlerTest, HandleServesRegularFile)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/assets/style.css");
+
+	HttpResponse response = handler.handle(request, config);
+	const std::string serialized = response.toString();
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  serialized.find("\r\nContent-Type: text/css\r\n"));
+	EXPECT_NE(std::string::npos, serialized.find("--bg"));
+}
+
+// Scenario: a directory contains its configured index file.
+//   Given : location "/" rooted at "www" with the default index.html
+//   When  : "/pages/" is handled
+//   Then  : the directory index is served instead of a listing
+TEST(StaticFileHandlerTest, HandleServesDirectoryIndex)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/pages/");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("Directory index fixture"));
+}
+
+// Scenario: the root location points at a directory with an index.
+//   Given : location "/" rooted at "www"
+//   When  : "/" is handled
+//   Then  : www/index.html is served
+TEST(StaticFileHandlerTest, HandleServesRootIndex)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("Static file fixture"));
+}
+
+// Scenario: a directory is requested without its trailing slash.
+//   Given : location "/" rooted at "www"
+//   When  : "/gallery" is handled
+//   Then  : the handler redirects to the canonical directory URI
+TEST(StaticFileHandlerTest, HandleRedirectsDirectoryWithoutTrailingSlash)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/gallery");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(301, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("\r\nLocation: /gallery/\r\n"));
+}
+
+// Scenario: a directory redirect carries the original query string.
+//   Given : location "/" rooted at "www"
+//   When  : "/gallery?sort=name" is handled
+//   Then  : the redirect preserves the query string
+TEST(StaticFileHandlerTest, HandlePreservesQueryOnDirectoryRedirect)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/gallery?sort=name");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(301, response.getStatusCode());
+	EXPECT_NE(
+		std::string::npos,
+		response.toString().find("\r\nLocation: /gallery/?sort=name\r\n"));
+}
+
+// Scenario: a directory has no index and autoindex is enabled.
+//   Given : location "/" rooted at "www" with autoindex on
+//   When  : "/gallery/" is handled
+//   Then  : a generated listing includes files and subdirectories
+TEST(StaticFileHandlerTest, HandleGeneratesDirectoryListingWhenAutoindexOn)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	config.autoindex_ = true;
+	HttpRequest request;
+	request.setUri("/gallery/");
+
+	HttpResponse response = handler.handle(request, config);
+	const std::string serialized = response.toString();
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos, serialized.find("Index of /gallery/"));
+	EXPECT_NE(std::string::npos, serialized.find("href=\"../\""));
+	EXPECT_NE(std::string::npos, serialized.find("href=\"cat.jpg\""));
+	EXPECT_NE(std::string::npos, serialized.find("href=\"notes.txt\""));
+	EXPECT_NE(std::string::npos, serialized.find("href=\"subdir/\""));
+}
+
+// Scenario: a directory has no index and autoindex is disabled.
+//   Given : location "/" rooted at "www" with autoindex off
+//   When  : "/gallery/" is handled
+//   Then  : access is forbidden
+TEST(StaticFileHandlerTest, HandleReturnsForbiddenWhenAutoindexOff)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/gallery/");
+
+	EXPECT_EQ(403, handler.handle(request, config).getStatusCode());
+}
+
+// Scenario: a file URI incorrectly ends with a slash.
+//   Given : location "/" rooted at "www"
+//   When  : "/assets/style.css/" is handled
+//   Then  : the path is not treated as a directory
+TEST(StaticFileHandlerTest, HandleReturnsNotFoundForFileWithTrailingSlash)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/assets/style.css/");
+
+	EXPECT_EQ(404, handler.handle(request, config).getStatusCode());
+}
+
+// Scenario: a query string is attached to a regular file request.
+//   Given : location "/" rooted at "www"
+//   When  : "/pages/about.html?from=test" is handled
+//   Then  : the file is served and the query is ignored
+TEST(StaticFileHandlerTest, HandleServesFileWithQueryString)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/pages/about.html?from=test");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos, response.toString().find("Small static page"));
+}
+
+// Scenario: an error page references a local image asset.
+//   Given : location "/" rooted at "www"
+//   When  : "/error_pages/404.jpg" is handled
+//   Then  : the image is served with its JPEG content type
+TEST(StaticFileHandlerTest, HandleServesErrorPageImage)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/", "www");
+	HttpRequest request;
+	request.setUri("/error_pages/404.jpg");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("\r\nContent-Type: image/jpeg\r\n"));
+}
