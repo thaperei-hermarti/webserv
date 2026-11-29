@@ -119,6 +119,18 @@ static std::string statusReason(int code)
 {
 	switch (code)
 	{
+		case 200:
+			return "OK";
+		case 301:
+			return "Moved Permanently";
+		case 302:
+			return "Found";
+		case 303:
+			return "See Other";
+		case 307:
+			return "Temporary Redirect";
+		case 308:
+			return "Permanent Redirect";
 		case 400:
 			return "Bad Request";
 		case 403:
@@ -243,9 +255,24 @@ HttpResponse ResponseBuilder::buildErrorResponse(int code,
 HttpResponse ResponseBuilder::buildRedirect(const std::string& location,
 											int code)
 {
-	(void) location;
-	(void) code;
-	return HttpResponse();
+	HttpResponse response;
+
+	response.setStatus(code, statusReason(code));
+	response.setHeader("Location", location);
+	setDefaultHeaders(response);
+	return response;
+}
+
+HttpResponse ResponseBuilder::buildHtmlResponse(int code,
+												const std::string& body)
+{
+	HttpResponse response;
+
+	response.setStatus(code, statusReason(code));
+	response.setHeader("Content-Type", "text/html");
+	response.setBody(body);
+	setDefaultHeaders(response);
+	return response;
 }
 
 HttpResponse ResponseBuilder::buildFromFile(const std::string& path)

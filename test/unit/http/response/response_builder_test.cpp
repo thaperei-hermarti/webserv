@@ -383,3 +383,39 @@ TEST(ResponseBuilderTest, BuildErrorResponseFallsBackForMissingConfiguredPage)
 	EXPECT_NE(std::string::npos, serialized.find("<h1>404 Not Found</h1>"));
 	EXPECT_NE(std::string::npos, serialized.find("/error_pages/404.jpg"));
 }
+
+// Scenario: a location is configured to redirect with a temporary status.
+//   Given : a 302 redirect to "/pages/about.html"
+//   When  : buildRedirect() builds the response
+//   Then  : the status line and Location header are present
+TEST(ResponseBuilderTest, BuildRedirectSetsStatusAndLocation)
+{
+	HttpResponse response =
+		ResponseBuilder::buildRedirect("/pages/about.html", 302);
+	const std::string serialized = response.toString();
+
+	EXPECT_EQ(302, response.getStatusCode());
+	EXPECT_NE(std::string::npos, serialized.find("HTTP/1.1 302 Found\r\n"));
+	EXPECT_NE(std::string::npos,
+			  serialized.find("\r\nLocation: /pages/about.html\r\n"));
+	EXPECT_NE(std::string::npos, serialized.find("\r\nContent-Length: 0\r\n"));
+	EXPECT_NE(std::string::npos, serialized.find("\r\nDate: "));
+	EXPECT_NE(std::string::npos, serialized.find("\r\nServer: webserv\r\n"));
+}
+
+// Scenario: a permanent redirect points outside the server.
+//   Given : a 301 redirect to an absolute URL
+//   When  : buildRedirect() builds the response
+//   Then  : the absolute Location value is preserved
+TEST(ResponseBuilderTest, BuildRedirectPreservesAbsoluteLocation)
+{
+	HttpResponse response =
+		ResponseBuilder::buildRedirect("https://example.com/files", 301);
+	const std::string serialized = response.toString();
+
+	EXPECT_EQ(301, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  serialized.find("HTTP/1.1 301 Moved Permanently\r\n"));
+	EXPECT_NE(std::string::npos,
+			  serialized.find("\r\nLocation: https://example.com/files\r\n"));
+}
