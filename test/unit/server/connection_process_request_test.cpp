@@ -29,8 +29,9 @@ namespace
 {
 const char* const kSimpleGet = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
 const char* const kSecondGet =
-	"GET /second HTTP/1.1\r\nHost: localhost\r\n\r\n";
-const char* const kThirdGet = "GET /third HTTP/1.1\r\nHost: localhost\r\n\r\n";
+	"GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n";
+const char* const kThirdGet =
+	"GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n";
 
 // Owns a socketpair whose first end is handed to Connection.
 class PairFds
@@ -132,7 +133,14 @@ class ConnectionProcessRequestTest : public ::testing::Test
 		ASSERT_TRUE(setNonBlocking(pair_.read_end())) << std::strerror(errno);
 		LocationConfig root;
 		root.path_ = "/";
+		root.root_ = "www";
 		config_.locations_.push_back(root);
+
+		LocationConfig submit;
+		submit.path_ = "/submit";
+		submit.redirect_ = "302 /";
+		config_.locations_.push_back(submit);
+
 		connection_ = new Connection(pair_.read_end(), config_, reactor_);
 	}
 
@@ -185,18 +193,22 @@ TEST_F(ConnectionProcessRequestTest,
 }
 
 // Scenario: the queued response must be the byte-exact serialization.
-//   Given : a valid GET request routed to the default 200 response
+//   Given : a valid GET request routed to the static index fixture
 //   When  : the read event processes it
-//   Then  : out_buffer_ contains the complete status line, headers and blank line
+//   Then  : out_buffer_ contains the complete serialized response
 TEST_F(ConnectionProcessRequestTest,
 	   CompleteRequestQueuesExactSerializedResponse)
 {
 	deliver(kSimpleGet);
 
-	EXPECT_EQ("HTTP/1.1 200 OK\r\n"
-			  "Content-Length: 0\r\n"
-			  "\r\n",
-			  connection().getOutBuffer());
+	const HttpResponse* response = connection().getCurrentResponse();
+	ASSERT_NE(nullptr, response);
+	EXPECT_EQ(response->toString(), connection().getOutBuffer());
+	EXPECT_NE(std::string::npos,
+			  connection().getOutBuffer().find("HTTP/1.1 200 OK\r\n"));
+	EXPECT_NE(
+		std::string::npos,
+		connection().getOutBuffer().find("\r\nContent-Type: text/html\r\n"));
 }
 
 // Scenario: queued bytes must arm EPOLLOUT through queueOutput().
@@ -298,9 +310,11 @@ TEST_F(ConnectionProcessRequestTest, RequestWithBodyIsFullyConsumedAndQueued)
 
 	const HttpResponse* response = connection().getCurrentResponse();
 	ASSERT_NE(nullptr, response);
-	EXPECT_EQ(200, response->getStatusCode());
+	EXPECT_EQ(302, response->getStatusCode());
 	EXPECT_TRUE(connection().getInBuffer().empty());
 	EXPECT_EQ(response->toString(), connection().getOutBuffer());
+	EXPECT_NE(std::string::npos,
+			  connection().getOutBuffer().find("\r\nLocation: /\r\n"));
 	EXPECT_TRUE(connection().wantsWrite());
 }
 
