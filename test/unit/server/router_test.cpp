@@ -17,6 +17,8 @@
 #include "lexer/Lexer.hpp"
 #include "parser/config/ConfigParser.hpp"
 
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -254,4 +256,152 @@ TEST(RouterTest, DefaultConfigServesFixtureSite)
 	EXPECT_EQ(200, response.getStatusCode());
 	EXPECT_NE(std::string::npos,
 			  response.toString().find("\r\nContent-Type: image/jpeg\r\n"));
+}
+
+namespace
+{
+class RouterPostDeleteTest : public ::testing::Test
+{
+  protected:
+	void SetUp() override
+	{
+		char pattern[] = "/tmp/webserv_router_XXXXXX";
+		char* created = mkdtemp(pattern);
+		ASSERT_NE(nullptr, created);
+		store_ = created;
+		location_.path_ = "/upload";
+		location_.root_ = store_;
+		location_.upload_store_ = store_;
+		location_.upload_enabled_ = true;
+		config_.locations_.push_back(location_);
+	}
+
+	void TearDown() override
+	{
+		std::filesystem::remove_all(store_);
+	}
+
+	void writeFile(const std::string& path, const std::string& body) const
+	{
+		std::ofstream output(path.c_str(), std::ios::binary);
+		output << body;
+	}
+
+	std::string readFile(const std::string& path) const
+	{
+		std::ifstream input(path.c_str(), std::ios::binary);
+		std::ostringstream contents;
+		contents << input.rdbuf();
+		return contents.str();
+	}
+
+	std::string store_;
+	ServerConfig config_;
+	LocationConfig location_;
+};
+} // namespace
+
+// Scenario: a POST matches an upload-enabled location.
+//   Given : location "/upload" with root and upload_store in one directory
+//   When  : POST "/upload/note.txt" is routed
+//   Then  : the upload handler stores the body and returns 201 Created
+TEST_F(RouterPostDeleteTest, PostDispatchesToUploadHandler)
+{
+	Router router;
+	HttpRequest request;
+	request.setMethod("POST");
+	request.setUri("/upload/note.txt");
+	request.setBody("routed body");
+
+	HttpResponse response = router.route(request, config_);
+
+	EXPECT_EQ(201, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("\r\nLocation: /upload/note.txt\r\n"));
+	EXPECT_EQ("routed body", readFile(store_ + "/note.txt"));
+}
+
+// Scenario: a DELETE matches a location rooted at the file's directory.
+//   Given : location "/upload" and an existing "note.txt"
+//   When  : DELETE "/upload/note.txt" is routed
+//   Then  : the file is removed with 204 No Content
+TEST_F(RouterPostDeleteTest, DeleteDispatchesToDeleteHandler)
+{
+	Router router;
+	writeFile(store_ + "/note.txt", "bye");
+	HttpRequest request;
+	request.setMethod("DELETE");
+	request.setUri("/upload/note.txt");
+
+	HttpResponse response = router.route(request, config_);
+
+	EXPECT_EQ(204, response.getStatusCode());
+	EXPECT_FALSE(std::filesystem::exists(store_ + "/note.txt"));
+}
+
+// Scenario: the milestone 5 upload -> verify -> delete -> verify-gone cycle.
+//   Given : location "/upload" with root and upload_store in one directory
+//   When  : a file is POSTed, fetched, DELETEd, and fetched again
+//   Then  : each step observes the resource's new state
+TEST_F(RouterPostDeleteTest, UploadGetDeleteRoundTrip)
+{
+	Router router;
+	HttpRequest request;
+	request.setMethod("POST");
+	request.setUri("/upload/cycle.txt");
+	request.setBody("cycle body");
+
+	HttpResponse response = router.route(request, config_);
+	EXPECT_EQ(201, response.getStatusCode());
+
+	request.setMethod("GET");
+	request.setBody("");
+	response = router.route(request, config_);
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos, response.toString().find("cycle body"));
+
+	request.setMethod("DELETE");
+	response = router.route(request, config_);
+	EXPECT_EQ(204, response.getStatusCode());
+	EXPECT_FALSE(std::filesystem::exists(store_ + "/cycle.txt"));
+
+	request.setMethod("GET");
+	response = router.route(request, config_);
+	EXPECT_EQ(404, response.getStatusCode());
+}
+
+// Scenario: a POST matches a location that allows POST but stores nothing.
+//   Given : location "/form" without upload_dir
+//   When  : POST "/form/note.txt" is routed
+//   Then  : the router refuses the upload with 403
+TEST_F(RouterPostDeleteTest, PostWithoutUploadStoreIsForbidden)
+{
+	Router router;
+	ServerConfig config;
+	LocationConfig location;
+	location.path_ = "/form";
+	location.root_ = store_;
+	config.locations_.push_back(location);
+	HttpRequest request;
+	request.setMethod("POST");
+	request.setUri("/form/note.txt");
+	request.setBody("payload");
+
+	EXPECT_EQ(403, router.route(request, config).getStatusCode());
+}
+
+// Scenario: a DELETE matches a directory instead of a file.
+//   Given : location "/upload" and a subdirectory named "folder"
+//   When  : DELETE "/upload/folder" is routed
+//   Then  : the router refuses to remove the directory
+TEST_F(RouterPostDeleteTest, DeleteDirectoryIsForbidden)
+{
+	Router router;
+	std::filesystem::create_directory(store_ + "/folder");
+	HttpRequest request;
+	request.setMethod("DELETE");
+	request.setUri("/upload/folder");
+
+	EXPECT_EQ(403, router.route(request, config_).getStatusCode());
+	EXPECT_TRUE(std::filesystem::is_directory(store_ + "/folder"));
 }
