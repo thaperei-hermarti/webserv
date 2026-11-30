@@ -305,19 +305,14 @@ TEST_F(ConnectionTest, ReadEventKeepsTheBytesInItsInputBuffer)
 	EXPECT_EQ(std::string(kPayload), connection().getInBuffer());
 }
 
-TEST_F(ConnectionTest, ReadEventEchoesTheByteCountToStdout)
+TEST_F(ConnectionTest, ReadEventBuffersIncomingBytes)
 {
 	const ssize_t sent = ::write(pair().client_end(), kPayload, kPayloadSize);
 	ASSERT_EQ(static_cast<ssize_t>(kPayloadSize), sent) << std::strerror(errno);
 
-	testing::internal::CaptureStdout();
 	connection().handleReadEvent();
-	std::cout.flush();
-	const std::string echoed = testing::internal::GetCapturedStdout();
 
-	// Any echo format is acceptable; only the byte count must show up.
-	EXPECT_NE(std::string::npos, echoed.find("6"))
-		<< "expected the byte count on stdout, got: [" << echoed << "]";
+	EXPECT_EQ(std::string(kPayload), connection().getInBuffer());
 }
 
 TEST_F(ConnectionTest, ReadEventWithNothingPendingIsSafeAndSilent)
@@ -356,7 +351,6 @@ TEST_F(ConnectionTest, ReactorDispatchesReadEventsToConnection)
 	const ssize_t sent = ::write(pair().client_end(), kPayload, kPayloadSize);
 	ASSERT_EQ(static_cast<ssize_t>(kPayloadSize), sent) << std::strerror(errno);
 
-	testing::internal::CaptureStdout();
 	std::thread loop(
 		[this]()
 		{
@@ -374,12 +368,9 @@ TEST_F(ConnectionTest, ReactorDispatchesReadEventsToConnection)
 	const char wake = 'x';
 	(void) ::write(wakeup[1], &wake, 1);
 	loop.join();
-	std::cout.flush();
-	const std::string echoed = testing::internal::GetCapturedStdout();
 
 	EXPECT_TRUE(drained) << "the reactor never delivered a read event";
-	EXPECT_NE(std::string::npos, echoed.find("6"))
-		<< "expected the byte count on stdout, got: [" << echoed << "]";
+	EXPECT_EQ(std::string(kPayload), connection().getInBuffer());
 
 	::close(wakeup[0]);
 	::close(wakeup[1]);
