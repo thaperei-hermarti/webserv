@@ -13,6 +13,7 @@
 #include <server/EventType.hpp>
 #include "server/Reactor.hpp"
 #include "server/Acceptor.hpp"
+#include "server/Connection.hpp"
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
@@ -139,6 +140,7 @@ int Acceptor::getFd() const
 
 void Acceptor::handleReadEvent()
 {
+	acceptNewClient();
 }
 
 void Acceptor::handleWriteEvent()
@@ -151,4 +153,36 @@ void Acceptor::handleTimeout()
 
 void Acceptor::acceptNewClient()
 {
+	if (listen_fd_ < 0)
+	{
+		return;
+	}
+	while (true)
+	{
+		struct sockaddr_storage address;
+		socklen_t length = sizeof(address);
+		int client_fd = accept(
+			listen_fd_, reinterpret_cast<struct sockaddr*>(&address), &length);
+		if (client_fd < 0)
+		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			if (errno != EAGAIN && errno != EWOULDBLOCK)
+			{
+				std::cerr << "server:error:accept:" << strerror(errno) << '\n';
+			}
+			return;
+		}
+		int flags = fcntl(client_fd, F_GETFL, 0);
+		if (flags == -1 || fcntl(client_fd, F_SETFL, flags | O_NONBLOCK) == -1)
+		{
+			std::cerr << "server:error:fcntl:" << strerror(errno) << '\n';
+			close(client_fd);
+			continue;
+		}
+		reactor_->registerOwnedHandler(
+			new Connection(client_fd, *config_, *reactor_), READ);
+	}
 }
