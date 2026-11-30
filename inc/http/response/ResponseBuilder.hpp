@@ -25,6 +25,7 @@ class ResponseBuilder
 	static HttpResponse buildErrorResponse(int code,
 										   const ServerConfig& config);
 	static HttpResponse buildRedirect(const std::string& location, int code);
+	static HttpResponse buildHtmlResponse(int code, const std::string& body);
 	static HttpResponse buildFromFile(const std::string& path);
 
   private:
