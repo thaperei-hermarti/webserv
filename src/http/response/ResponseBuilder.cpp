@@ -121,6 +121,10 @@ static std::string statusReason(int code)
 	{
 		case 200:
 			return "OK";
+		case 201:
+			return "Created";
+		case 204:
+			return "No Content";
 		case 301:
 			return "Moved Permanently";
 		case 302:
