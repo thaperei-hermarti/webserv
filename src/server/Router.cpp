@@ -18,7 +18,9 @@
 #include "config/ServerConfig.hpp"
 #include "http/request/HttpRequest.hpp"
 #include "http/response/ResponseBuilder.hpp"
+#include "server/DeleteHandler.hpp"
 #include "server/StaticFileHandler.hpp"
+#include "server/UploadHandler.hpp"
 
 static bool isMethodAllowed(const std::vector<std::string>& allowed,
 							const std::string& method)
@@ -120,6 +122,16 @@ HttpResponse Router::dispatchToHandler(LocationConfig& config,
 	if (request.getMethod() == "GET")
 	{
 		StaticFileHandler handler;
+		return handler.handle(request, config);
+	}
+	if (request.getMethod() == "POST")
+	{
+		UploadHandler handler;
+		return handler.handle(request, config);
+	}
+	if (request.getMethod() == "DELETE")
+	{
+		DeleteHandler handler;
 		return handler.handle(request, config);
 	}
 	return statusResponse(405, "Method Not Allowed");
