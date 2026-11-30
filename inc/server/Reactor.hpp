@@ -28,6 +28,7 @@ class Reactor
 
 	bool isRegistered(int fd) const;
 	void registerHandler(IEventHandler* handler, EventType event_type);
+	void registerOwnedHandler(IEventHandler* handler, EventType event_type);
 	void unregisterHandler(int fd);
 	void updateEvents(int fd, EventType event_type);
 	int eventMask(int fd) const;
@@ -42,6 +43,7 @@ class Reactor
 	static void handleHangup(IEventHandler* handler);
 	int waitForEvents();
 	void dispatch(int active_fds);
+	void reapRetired();
 
 	struct HandlerEntry
 	{
@@ -49,6 +51,8 @@ class Reactor
 		int events_;
 	};
 	std::map<int, HandlerEntry> handlers_;
+	std::vector<IEventHandler*> owned_;
+	std::vector<IEventHandler*> retired_;
 	int epoll_fd_;
 	std::vector<struct epoll_event> events_;
 	static const int MAX_EVENTS = 10;
