@@ -27,6 +27,7 @@ class HttpResponse
 	void setStatus(int status_code, const std::string& status_message);
 	void setHeader(const std::string& name, const std::string& value);
 	void setBody(const std::string& body);
+	int getStatusCode() const;
 	const std::string& toString() const;
 
   private:
@@ -34,6 +35,7 @@ class HttpResponse
 	std::string status_message_;
 	std::map<std::string, std::string> headers_;
 	std::string body_;
+	mutable std::string serialized_response_;
 };
 
 #endif
