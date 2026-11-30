@@ -610,3 +610,62 @@ TEST_F(ReactorTest, InvalidFdRegistrationDoesNotCrash)
 	reactor.updateEvents(-1, WRITE);
 	SUCCEED();
 }
+
+namespace
+{
+// Owned handler used to prove the run loop frees retired handlers.
+class OwnedProbe : public IEventHandler
+{
+  public:
+	OwnedProbe(int fd, bool* destroyed) : fd_(fd), destroyed_(destroyed)
+	{
+	}
+
+	~OwnedProbe()
+	{
+		*destroyed_ = true;
+	}
+
+	int getFd() const
+	{
+		return fd_;
+	}
+
+	void handleReadEvent()
+	{
+	}
+
+	void handleWriteEvent()
+	{
+	}
+
+  private:
+	int fd_;
+	bool* destroyed_;
+};
+} // namespace
+
+// Scenario: a connection registered as owned is unregistered and closed.
+//   Given : an owned handler that is unregistered before the loop starts
+//   When  : the reactor runs
+//   Then  : the retired handler is deleted by the loop, not leaked
+TEST_F(ReactorTest, RunLoopDeletesRetiredOwnedHandler)
+{
+	SocketPair pair;
+	ASSERT_TRUE(pair.ok()) << std::strerror(errno);
+
+	Reactor reactor;
+	bool destroyed = false;
+	reactor.registerOwnedHandler(new OwnedProbe(pair.read_end(), &destroyed),
+								 READ);
+	reactor.unregisterHandler(pair.read_end());
+	CancelHandler cancel(cancel_read());
+	reactor.registerHandler(&cancel, READ);
+
+	RunSession session(reactor, cancel_write());
+	session.cancel();
+	ASSERT_TRUE(session.waitFor(kTimeoutMs));
+	session.join();
+
+	EXPECT_TRUE(destroyed);
+}
