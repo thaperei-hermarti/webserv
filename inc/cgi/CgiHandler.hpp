@@ -31,7 +31,7 @@ class CgiHandler : public IEventHandler, public IRequestHandler
 {
   public:
 	CgiHandler();
-	//explicit CgiHandler(Reactor* reactor = NULL);
+	explicit CgiHandler(Reactor* reactor = NULL);
 	~CgiHandler();
 	CgiHandler(const CgiHandler& other);
 	CgiHandler& operator=(const CgiHandler& other);
@@ -55,12 +55,13 @@ class CgiHandler : public IEventHandler, public IRequestHandler
 	pid_t pid_;
 	int stdin_pipe_[2];
 	int stdout_pipe_[2];
+	HttpResponse response_;
 	std::vector<std::string> env_;
 	std::string input_buffer_;
 	std::string output_buffer_;
 	time_t start_time_;
 	bool is_done_;
-	//	Reactor* reactor_;
+	Reactor* reactor_;
 };
 
 #endif
