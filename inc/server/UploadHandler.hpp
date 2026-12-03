@@ -28,7 +28,10 @@ class UploadHandler : public IRequestHandler
 	HttpResponse handle(HttpRequest& request, LocationConfig& config);
 
   private:
-	void storeFile(const std::string& store_path, const std::string& body);
+	static std::string extractFilename(const std::string& uri,
+									   const LocationConfig& config);
+	static bool isSafeFilename(const std::string& name);
+	static bool storeFile(const std::string& path, const std::string& body);
 };
 
 #endif
