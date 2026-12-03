@@ -34,6 +34,12 @@ Reactor::Reactor() : epoll_fd_(epoll_create(1))
 
 Reactor::~Reactor()
 {
+	reapRetired();
+	for (std::size_t i = 0; i < owned_.size(); ++i)
+	{
+		delete owned_[i];
+	}
+	owned_.clear();
 	if (epoll_fd_ >= 0)
 	{
 		close(epoll_fd_);
@@ -63,20 +69,54 @@ void Reactor::registerHandler(IEventHandler* handler, EventType event_type)
 	}
 }
 
+void Reactor::registerOwnedHandler(IEventHandler* handler, EventType event_type)
+{
+	registerHandler(handler, event_type);
+	if (isRegistered(handler->getFd()))
+	{
+		owned_.push_back(handler);
+	}
+	else
+	{
+		retired_.push_back(handler);
+	}
+}
+
 void Reactor::unregisterHandler(int fd)
 {
-	if (handlers_.find(fd) == handlers_.end())
+	std::map<int, HandlerEntry>::iterator it = handlers_.find(fd);
+
+	if (it == handlers_.end())
 	{
 		return;
 	}
 	if (epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, NULL) == -1)
 	{
 		std::cerr << "server:error:epoll_ctl_del:" << strerror(errno) << '\n';
+		return;
 	}
-	else
+	IEventHandler* handler = it->second.handler_;
+	handlers_.erase(it);
+	for (std::vector<IEventHandler*>::iterator owned = owned_.begin();
+		 owned != owned_.end();
+		 ++owned)
 	{
-		handlers_.erase(fd);
+		if (*owned == handler)
+		{
+			owned_.erase(owned);
+			retired_.push_back(handler);
+			break;
+		}
 	}
+}
+
+void Reactor::reapRetired()
+{
+	for (std::size_t i = 0; i < retired_.size(); ++i)
+	{
+		delete retired_[i];
+	}
+	retired_.clear();
 }
 
 void Reactor::updateEvents(int fd, EventType event_type)
@@ -136,6 +176,7 @@ void Reactor::run()
 	while (true)
 	{
 		sweepTimeouts(time(NULL));
+		reapRetired();
 		int active_fds = waitForEvents();
 		if (active_fds < 0)
 		{
