@@ -12,8 +12,52 @@
 
 #include "server/Router.hpp"
 
+#include <algorithm>
+#include <sstream>
+
 #include "config/ServerConfig.hpp"
 #include "http/request/HttpRequest.hpp"
+#include "http/response/ResponseBuilder.hpp"
+#include "server/DeleteHandler.hpp"
+#include "server/StaticFileHandler.hpp"
+#include "server/UploadHandler.hpp"
+
+static bool isMethodAllowed(const std::vector<std::string>& allowed,
+							const std::string& method)
+{
+	return std::find(allowed.begin(), allowed.end(), method) != allowed.end();
+}
+
+static std::string allowedMethodList(const std::vector<std::string>& allowed)
+{
+	std::ostringstream methods;
+
+	for (std::size_t i = 0; i < allowed.size(); ++i)
+	{
+		if (i != 0)
+		{
+			methods << ", ";
+		}
+		methods << allowed[i];
+	}
+	return methods.str();
+}
+
+static bool
+parseRedirect(const std::string& redirect, int& code, std::string& target)
+{
+	std::istringstream input(redirect);
+
+	return static_cast<bool>(input >> code >> target);
+}
+
+static HttpResponse statusResponse(int code, const std::string& reason)
+{
+	HttpResponse response;
+
+	response.setStatus(code, reason);
+	return response;
+}
 
 Router::Router()
 {
@@ -39,17 +83,56 @@ HttpResponse Router::route(HttpRequest& request, ServerConfig& config)
 	LocationConfig* location = config.matchLocation(request.getUri());
 	if (location == NULL)
 	{
-		HttpResponse response;
-		response.setStatus(404, "Not Found");
+		return ResponseBuilder::buildErrorResponse(404, config);
+	}
+
+	HttpResponse response = dispatchToHandler(*location, request);
+	if (response.getStatusCode() < 400)
+	{
 		return response;
 	}
-	return dispatchToHandler(*location, request);
+
+	const int status = response.getStatusCode();
+	response = ResponseBuilder::buildErrorResponse(status, config);
+	if (status == 405)
+	{
+		response.setHeader("Allow",
+						   allowedMethodList(location->allowed_methods_));
+	}
+	return response;
 }
 
 HttpResponse Router::dispatchToHandler(LocationConfig& config,
 									   HttpRequest& request)
 {
-	(void) config;
-	(void) request;
-	return HttpResponse();
+	if (!isMethodAllowed(config.allowed_methods_, request.getMethod()))
+	{
+		return statusResponse(405, "Method Not Allowed");
+	}
+	if (!config.redirect_.empty())
+	{
+		int code = 0;
+		std::string target;
+		if (!parseRedirect(config.redirect_, code, target))
+		{
+			return statusResponse(500, "Internal Server Error");
+		}
+		return ResponseBuilder::buildRedirect(target, code);
+	}
+	if (request.getMethod() == "GET")
+	{
+		StaticFileHandler handler;
+		return handler.handle(request, config);
+	}
+	if (request.getMethod() == "POST")
+	{
+		UploadHandler handler;
+		return handler.handle(request, config);
+	}
+	if (request.getMethod() == "DELETE")
+	{
+		DeleteHandler handler;
+		return handler.handle(request, config);
+	}
+	return statusResponse(405, "Method Not Allowed");
 }

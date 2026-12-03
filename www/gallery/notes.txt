@@ -1,0 +1,4 @@
+Gallery fixture
+
+This directory intentionally has no index.html.
+With autoindex on, webserv should generate a directory listing.
