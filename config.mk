@@ -17,7 +17,6 @@ LIBS =
 
 SRC_FILES = \
 	main.cpp \
-	logger/Logger.cpp \
 	http/request/HttpRequest.cpp \
 	http/response/HttpResponse.cpp \
 	http/response/ResponseBuilder.cpp \
@@ -41,4 +40,5 @@ SRC_FILES = \
 	server/Session.cpp \
 	server/SessionManager.cpp \
 	cgi/CgiHandler.cpp \
-	cgi/CgiRegistry.cpp
+	cgi/CgiRegistry.cpp \
+	logger/Logger.cpp
