@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:17:10 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:17:11 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -64,7 +64,9 @@ class Connection : public IEventHandler
 	Router router_;
 	CgiHandler* cgi_handler_;
 	time_t last_activity_;
+	time_t header_deadline_;
 	bool keep_alive_;
+	bool close_after_flush_;
 };
 
 #endif

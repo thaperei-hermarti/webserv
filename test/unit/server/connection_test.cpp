@@ -452,6 +452,40 @@ TEST_F(ConnectionTest, ReadErrorClosesTheConnection)
 	EXPECT_EQ(CLOSED, broken.getState());
 }
 
+TEST_F(ConnectionTest, EmptyReadEventKeepsTheConnectionOpen)
+{
+	// A non-blocking recv() with nothing pending reports EAGAIN. That is a
+	// spurious wakeup, not a disconnect: the socket must stay open.
+	reactor().registerHandler(&connection(), READ);
+
+	connection().handleReadEvent();
+
+	EXPECT_NE(-1, connection().getFd());
+	EXPECT_NE(CLOSED, connection().getState());
+	EXPECT_TRUE(reactor().isRegistered(wired_fd()));
+}
+
+TEST_F(ConnectionTest, WriteBackPressureKeepsTheConnectionOpen)
+{
+	reactor().registerHandler(&connection(), READ);
+	ASSERT_TRUE(setSmallSendBuffer(wired_fd())) << std::strerror(errno);
+
+	const std::string payload = makePayload(1 << 20);
+	connection().queueOutput(payload);
+
+	// The peer never reads, so the kernel buffer fills and send() starts
+	// reporting EAGAIN; that is back-pressure, not a failed write.
+	for (int i = 0; i < 1000; ++i)
+	{
+		connection().handleWriteEvent();
+	}
+
+	EXPECT_NE(-1, connection().getFd());
+	EXPECT_NE(CLOSED, connection().getState());
+	EXPECT_TRUE(connection().wantsWrite());
+	EXPECT_FALSE(connection().getOutBuffer().empty());
+}
+
 TEST_F(ConnectionTest, RepeatedReadEventAfterDisconnectIsANoOp)
 {
 	pair().closeClientEnd();
