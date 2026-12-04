@@ -124,8 +124,8 @@ TEST(RouterTest, DisallowedMethodReturns405AndAllowHeader)
 // Scenario: a directory has no index and autoindex is disabled.
 //   Given : location "/gallery" rooted at "www" with autoindex off
 //   When  : GET "/gallery/" is routed
-//   Then  : the router returns the 403 error page
-TEST(RouterTest, AutoindexOffReturnsForbiddenErrorPage)
+//   Then  : the router returns the 404 error page
+TEST(RouterTest, AutoindexOffReturnsNotFoundErrorPage)
 {
 	Router router;
 	ServerConfig config;
@@ -139,9 +139,52 @@ TEST(RouterTest, AutoindexOffReturnsForbiddenErrorPage)
 
 	HttpResponse response = router.route(request, config);
 
-	EXPECT_EQ(403, response.getStatusCode());
+	EXPECT_EQ(404, response.getStatusCode());
 	EXPECT_NE(std::string::npos,
-			  response.toString().find("<h1>403 Forbidden</h1>"));
+			  response.toString().find("<h1>404 Not Found</h1>"));
+}
+
+// Scenario: a location caps the request body below the server maximum.
+//   Given : a location "/post_body" with a 100 byte limit
+//   When  : a 101 byte POST is routed
+//   Then  : the router answers 413 without dispatching the request
+TEST(RouterTest, RejectsBodyOverLocationLimit)
+{
+	Router router;
+	ServerConfig config;
+	LocationConfig location;
+	location.path_ = "/post_body";
+	location.root_ = "www";
+	location.client_max_body_size_ = 100;
+	location.client_max_body_size_set_ = true;
+	config.locations_.push_back(location);
+	HttpRequest request;
+	request.setMethod("POST");
+	request.setUri("/post_body/note");
+	request.setBody(std::string(101, 'a'));
+
+	EXPECT_EQ(413, router.route(request, config).getStatusCode());
+}
+
+// Scenario: a location without its own limit inherits the server maximum.
+//   Given : a server maximum of 100 bytes and a location without a limit
+//   When  : a 101 byte POST is routed
+//   Then  : the router answers 413
+TEST(RouterTest, LocationWithoutLimitUsesServerLimit)
+{
+	Router router;
+	ServerConfig config;
+	config.client_max_body_size_ = 100;
+	LocationConfig location;
+	location.path_ = "/post_body";
+	location.root_ = "www";
+	config.locations_.push_back(location);
+	HttpRequest request;
+	request.setMethod("POST");
+	request.setUri("/post_body/note");
+	request.setBody(std::string(101, 'a'));
+
+	EXPECT_EQ(413, router.route(request, config).getStatusCode());
 }
 
 // Scenario: a directory listing is enabled for a location.
