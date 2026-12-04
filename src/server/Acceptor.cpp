@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:21:53 by hermarti          #+#    #+#             */
-/*   Updated: 2026/10/05 18:48:23 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
+#include <ctime>
 #include <iostream>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -30,7 +31,8 @@ Acceptor::Acceptor(const std::string& host,
 				   int port,
 				   ServerConfig& config,
 				   Reactor& reactor)
-	: listen_fd_(-1), config_(&config), reactor_(&reactor)
+	: listen_fd_(-1), spare_fd_(-1), last_emfile_log_(0), config_(&config),
+	  reactor_(&reactor)
 {
 	std::ostringstream os;
 	struct addrinfo hints;
@@ -104,6 +106,7 @@ Acceptor::Acceptor(const std::string& host,
 		listen_fd_ = -1;
 		return;
 	}
+	spare_fd_ = open("/dev/null", O_RDONLY);
 	reactor_->registerHandler(this, READ);
 }
 
@@ -113,11 +116,17 @@ Acceptor::~Acceptor()
 	{
 		close(listen_fd_);
 	}
+	if (spare_fd_ >= 0)
+	{
+		close(spare_fd_);
+	}
 	listen_fd_ = -1;
+	spare_fd_ = -1;
 }
 
 Acceptor::Acceptor(const Acceptor& other)
-	: listen_fd_(other.listen_fd_), config_(other.config_),
+	: listen_fd_(other.listen_fd_), spare_fd_(other.spare_fd_),
+	  last_emfile_log_(other.last_emfile_log_), config_(other.config_),
 	  reactor_(other.reactor_)
 {
 }
@@ -127,6 +136,8 @@ Acceptor& Acceptor::operator=(const Acceptor& other)
 	if (this != &other)
 	{
 		listen_fd_ = other.listen_fd_;
+		spare_fd_ = other.spare_fd_;
+		last_emfile_log_ = other.last_emfile_log_;
 		config_ = other.config_;
 		reactor_ = other.reactor_;
 	}
@@ -169,10 +180,16 @@ void Acceptor::acceptNewClient()
 			{
 				continue;
 			}
-			if (errno != EAGAIN && errno != EWOULDBLOCK)
+			if (errno == EAGAIN || errno == EWOULDBLOCK)
 			{
-				std::cerr << "server:error:accept:" << strerror(errno) << '\n';
+				return;
 			}
+			if (errno == EMFILE || errno == ENFILE)
+			{
+				dropOnePendingClient();
+				return;
+			}
+			std::cerr << "server:error:accept:" << strerror(errno) << '\n';
 			return;
 		}
 		int flags = fcntl(client_fd, F_GETFL, 0);
@@ -184,5 +201,36 @@ void Acceptor::acceptNewClient()
 		}
 		reactor_->registerOwnedHandler(
 			new Connection(client_fd, *config_, *reactor_), READ);
+	}
+}
+
+// Under EMFILE the listening socket stays readable, so every epoll pass would
+// log and return without accepting. Freeing the reserved descriptor lets one
+// pending client be accepted and dropped, which drains the backlog instead of
+// spinning on a full file table.
+void Acceptor::dropOnePendingClient()
+{
+	struct sockaddr_storage address;
+	socklen_t length = sizeof(address);
+	int client_fd = -1;
+
+	if (spare_fd_ >= 0)
+	{
+		close(spare_fd_);
+		spare_fd_ = -1;
+	}
+	client_fd = accept(
+		listen_fd_, reinterpret_cast<struct sockaddr*>(&address), &length);
+	if (client_fd >= 0)
+	{
+		close(client_fd);
+	}
+	spare_fd_ = open("/dev/null", O_RDONLY);
+	const time_t now = time(NULL);
+	if (now != last_emfile_log_)
+	{
+		std::cerr << "server:error:accept:" << strerror(EMFILE)
+				  << " (dropped a pending connection)\n";
+		last_emfile_log_ = now;
 	}
 }
