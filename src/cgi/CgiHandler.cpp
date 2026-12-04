@@ -39,22 +39,22 @@ CgiHandler::CgiHandler() : pid_(-1), start_time_(0), is_done_(false)
 	}
 }
 
-//CgiHandler::CgiHandler(Reactor* reactor) : pid_(-1), reactor_(reactor)
-//{
-//	stdin_pipe_[0] = stdin_pipe_[1] = -1;
-//	stdout_pipe_[0] = stdout_pipe_[1] = -1;
-//	if (pipe(stdin_pipe_) < 0)
-//	{
-//		Logger::error("Stdin pipe");
-//		return;
-//	}
-//	if (pipe(stdout_pipe_) < 0)
-//	{
-//		Logger::error("Stdout pipe");
-//		closeFd(stdin_pipe_[0]);
-//		closeFd(stdin_pipe_[1]);
-//	}
-//}
+CgiHandler::CgiHandler(Reactor* reactor) : pid_(-1), reactor_(reactor)
+{
+	stdin_pipe_[0] = stdin_pipe_[1] = -1;
+	stdout_pipe_[0] = stdout_pipe_[1] = -1;
+	if (pipe(stdin_pipe_) < 0)
+	{
+		Logger::error("Stdin pipe");
+		return;
+	}
+	if (pipe(stdout_pipe_) < 0)
+	{
+		Logger::error("Stdout pipe");
+		closeFd(stdin_pipe_[0]);
+		closeFd(stdin_pipe_[1]);
+	}
+}
 
 CgiHandler::~CgiHandler()
 {
@@ -91,7 +91,7 @@ CgiHandler& CgiHandler::operator=(const CgiHandler& other)
 		env_ = other.env_;
 		input_buffer_ = other.input_buffer_;
 		output_buffer_ = other.output_buffer_;
-		//reactor_ = other.reactor_;
+		reactor_ = other.reactor_;
 	}
 	return *this;
 }
@@ -111,8 +111,8 @@ void CgiHandler::handleReadEvent()
 	}
 	else if (bytes_read == 0)
 	{
-		//if (reactor_ != NULL)
-		//	reactor_->unregisterHandler(stdout_pipe_[0]);
+		if (reactor_ != NULL)
+			reactor_->unregisterHandler(stdout_pipe_[0]);
 		closeFd(stdout_pipe_[0]);
 		waitpid(pid_, NULL, 0);
 		pid_ = -1;
@@ -124,8 +124,8 @@ void CgiHandler::handleWriteEvent()
 {
 	if (input_buffer_.empty())
 	{
-		//if (reactor_ != NULL)
-		//	reactor_->unregisterHandler(stdin_pipe_[1]);
+		if (reactor_ != NULL)
+			reactor_->unregisterHandler(stdin_pipe_[1]);
 		closeFd(stdin_pipe_[1]);
 		return;
 	}
@@ -137,8 +137,8 @@ void CgiHandler::handleWriteEvent()
 	}
 	if (input_buffer_.empty())
 	{
-		//if (reactor_ != NULL)
-		//	reactor_->unregisterHandler(stdin_pipe_[1]);
+		if (reactor_ != NULL)
+			reactor_->unregisterHandler(stdin_pipe_[1]);
 		closeFd(stdin_pipe_[1]);
 	}
 }
@@ -164,18 +164,20 @@ HttpResponse CgiHandler::handle(HttpRequest& request, LocationConfig& config)
 	input_buffer_ = request.getBody();
 	output_buffer_.clear();
 	is_done_ = false;
-	HttpResponse response;
 	if (!execute(request, config))
 	{
-		response.setStatus(500, "Internal Server Error");
+		response_.setHeader("Content-Type", "text/plain");
+		response_.setBody("It was not possible to execute the cgi");
+		return response_;
 	}
-	//	if (reactor_ != NULL)
-	//	{
-	//		reactor_->registerHandler(stdin_pipe_[1], this, WRITE);
-	//		reactor_->registerHandler(stdout_pipe_[0], this, READ);
-	//	}
-
-	return response;
+	if (reactor_ != NULL)
+	{
+		reactor_->registerHandler(this, WRITE);
+		reactor_->registerHandler(this, READ);
+	}
+	response_.setStatus(200, "OK");
+	response_.setBody(output_buffer_);
+	return response_;
 }
 
 bool CgiHandler::execute(HttpRequest& request, LocationConfig& config)
@@ -187,6 +189,7 @@ bool CgiHandler::execute(HttpRequest& request, LocationConfig& config)
 	if (extension == std::string::npos)
 	{
 		Logger::warning("No extension");
+		response_.setStatus(400, "Invalid request");
 		return false;
 	}
 	std::map<std::string, std::string>::const_iterator interpreter =
@@ -194,6 +197,7 @@ bool CgiHandler::execute(HttpRequest& request, LocationConfig& config)
 	if (interpreter == config.cgi_extensions_.end())
 	{
 		Logger::warning("No interpreter for cgi");
+		response_.setStatus(404, "Not found");
 		return false;
 	}
 	std::string script = config.root_ + path;
@@ -201,6 +205,7 @@ bool CgiHandler::execute(HttpRequest& request, LocationConfig& config)
 	if (pid_ < 0)
 	{
 		Logger::error("Forking process");
+		response_.setStatus(500, "Internal Server Error");
 		return false;
 	}
 	if (pid_ == 0)

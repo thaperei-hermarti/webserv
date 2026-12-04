@@ -23,7 +23,8 @@ enum ParseState
 	REQUEST_LINE,
 	HEADERS,
 	BODY,
-	DONE
+	DONE,
+	ERROR
 };
 
 class HttpRequestParser
@@ -36,12 +37,26 @@ class HttpRequestParser
 
 	void feed(const char* data, std::size_t len);
 	bool isComplete() const;
+	bool isError() const;
 	HttpRequest& getRequest();
+	std::size_t consumed() const;
+	void reset();
+	int errorStatus() const;
 
   private:
+	static const std::size_t MAX_HEADER_BYTES = 8192;
+	bool isEmptyHeaderBlock() const;
 	void parseRequestLine();
 	void parseHeaders();
 	void unchunkBody();
+	void parseBody();
+
+	std::string buffer_;
+	std::size_t cursor_;
+	std::size_t body_remaining_;
+	std::size_t consumed_;
+	bool chunked_;
+	int error_status_;
 
 	ParseState state_;
 	std::size_t max_body_size_;
