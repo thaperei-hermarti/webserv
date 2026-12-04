@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:16:55 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:16:56 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -14,6 +14,7 @@
 #define WEBSERV_SERVER_ACCEPTOR_HPP
 
 #include <string>
+#include <ctime>
 
 #include "server/IEventHandler.hpp"
 
@@ -38,8 +39,11 @@ class Acceptor : public IEventHandler
 
   private:
 	void acceptNewClient();
+	void dropOnePendingClient();
 
 	int listen_fd_;
+	int spare_fd_;
+	time_t last_emfile_log_;
 	ServerConfig* config_;
 	Reactor* reactor_;
 };
