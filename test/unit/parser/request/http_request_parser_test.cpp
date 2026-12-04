@@ -42,6 +42,41 @@ TEST(HttpRequestParserTest, ParsesSimpleGetRequest)
 	EXPECT_EQ(req.getHeader("Host"), "localhost");
 }
 
+// Scenario: a request body has not fully arrived yet.
+//   Given : the headers and only part of a Content-Length body
+//   When  : feed() stops before the body is complete
+//   Then  : headersComplete() is true while isComplete() stays false
+TEST(HttpRequestParserTest, HeadersCompleteBeforeTheBodyIsFullyBuffered)
+{
+	HttpRequestParser parser(1024);
+
+	const char* request = "POST /upload HTTP/1.1\r\nHost: localhost\r\n"
+						  "Content-Length: 5\r\n\r\nab";
+	parser.feed(request, std::strlen(request));
+
+	EXPECT_TRUE(parser.headersComplete());
+	EXPECT_FALSE(parser.isComplete());
+
+	parser.feed("cde", 3);
+	EXPECT_TRUE(parser.headersComplete());
+	EXPECT_TRUE(parser.isComplete());
+}
+
+// Scenario: the header block is still open.
+//   Given : a request line and a partial header
+//   When  : feed() has no terminating CRLFCRLF
+//   Then  : headersComplete() is false
+TEST(HttpRequestParserTest, HeadersAreNotCompleteWhileTheHeaderBlockIsOpen)
+{
+	HttpRequestParser parser(1024);
+
+	parser.feed("GET / HTTP/1.1\r\nHost: local",
+				std::strlen("GET / HTTP/1.1\r\nHost: local"));
+
+	EXPECT_FALSE(parser.headersComplete());
+	EXPECT_FALSE(parser.isComplete());
+}
+
 // Scenario: the same request arrives split across multiple feed() calls.
 //   Given : the request line is delivered in two pieces
 //   When  : feed() is called once per piece, then the rest of the request

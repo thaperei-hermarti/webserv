@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:21:44 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:21:45 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -133,6 +133,11 @@ bool HttpRequestParser::isComplete() const
 bool HttpRequestParser::isError() const
 {
 	return state_ == ERROR;
+}
+
+bool HttpRequestParser::headersComplete() const
+{
+	return state_ == BODY || state_ == DONE;
 }
 
 HttpRequest& HttpRequestParser::getRequest()
