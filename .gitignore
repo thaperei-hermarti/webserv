@@ -3,3 +3,6 @@ webserv
 unit_tests
 compile_commands.json
 *.swp
+tags
+www/uploads/*
+!www/uploads/.gitkeep

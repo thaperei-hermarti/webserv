@@ -26,21 +26,33 @@ class Reactor
 	Reactor();
 	~Reactor();
 
+	bool isRegistered(int fd) const;
 	void registerHandler(IEventHandler* handler, EventType event_type);
+	void registerOwnedHandler(IEventHandler* handler, EventType event_type);
 	void unregisterHandler(int fd);
 	void updateEvents(int fd, EventType event_type);
+	int eventMask(int fd) const;
+	void sweepTimeouts(time_t now);
 	void run();
 
   private:
 	Reactor(const Reactor& other);
 	Reactor& operator=(const Reactor& other);
 
-	void handleError(int fd);
-	void handleHangup(int fd);
+	static void handleError(IEventHandler* handler);
+	static void handleHangup(IEventHandler* handler);
 	int waitForEvents();
 	void dispatch(int active_fds);
+	void reapRetired();
 
-	std::map<int, IEventHandler*> handlers_;
+	struct HandlerEntry
+	{
+		IEventHandler* handler_;
+		int events_;
+	};
+	std::map<int, HandlerEntry> handlers_;
+	std::vector<IEventHandler*> owned_;
+	std::vector<IEventHandler*> retired_;
 	int epoll_fd_;
 	std::vector<struct epoll_event> events_;
 	static const int MAX_EVENTS = 10;

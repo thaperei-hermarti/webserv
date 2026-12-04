@@ -14,6 +14,7 @@
 #include "server/EventType.hpp"
 #include "server/IEventHandler.hpp"
 #include <cerrno>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -33,10 +34,21 @@ Reactor::Reactor() : epoll_fd_(epoll_create(1))
 
 Reactor::~Reactor()
 {
+	reapRetired();
+	for (std::size_t i = 0; i < owned_.size(); ++i)
+	{
+		delete owned_[i];
+	}
+	owned_.clear();
 	if (epoll_fd_ >= 0)
 	{
 		close(epoll_fd_);
 	}
+}
+
+bool Reactor::isRegistered(int fd) const
+{
+	return handlers_.find(fd) != handlers_.end();
 }
 
 void Reactor::registerHandler(IEventHandler* handler, EventType event_type)
@@ -51,39 +63,111 @@ void Reactor::registerHandler(IEventHandler* handler, EventType event_type)
 	}
 	else
 	{
-		handlers_[handler->getFd()] = handler;
+		HandlerEntry& entry = handlers_[handler->getFd()];
+		entry.handler_ = handler;
+		entry.events_ = event_type;
+	}
+}
+
+void Reactor::registerOwnedHandler(IEventHandler* handler, EventType event_type)
+{
+	registerHandler(handler, event_type);
+	if (isRegistered(handler->getFd()))
+	{
+		owned_.push_back(handler);
+	}
+	else
+	{
+		retired_.push_back(handler);
 	}
 }
 
 void Reactor::unregisterHandler(int fd)
 {
-	if (handlers_.find(fd) == handlers_.end())
+	std::map<int, HandlerEntry>::iterator it = handlers_.find(fd);
+
+	if (it == handlers_.end())
 	{
 		return;
 	}
 	if (epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, NULL) == -1)
 	{
 		std::cerr << "server:error:epoll_ctl_del:" << strerror(errno) << '\n';
+		return;
 	}
-	else
+	IEventHandler* handler = it->second.handler_;
+	handlers_.erase(it);
+	for (std::vector<IEventHandler*>::iterator owned = owned_.begin();
+		 owned != owned_.end();
+		 ++owned)
 	{
-		handlers_.erase(fd);
+		if (*owned == handler)
+		{
+			owned_.erase(owned);
+			retired_.push_back(handler);
+			break;
+		}
 	}
+}
+
+void Reactor::reapRetired()
+{
+	for (std::size_t i = 0; i < retired_.size(); ++i)
+	{
+		delete retired_[i];
+	}
+	retired_.clear();
 }
 
 void Reactor::updateEvents(int fd, EventType event_type)
 {
-	if (handlers_.find(fd) == handlers_.end())
+	std::map<int, HandlerEntry>::iterator it = handlers_.find(fd);
+
+	if (it == handlers_.end())
+	{
+		return;
+	}
+	if (it->second.events_ == event_type)
 	{
 		return;
 	}
 	struct epoll_event ev;
 
 	ev.events = event_type;
-	ev.data.ptr = handlers_.at(fd);
+	ev.data.ptr = it->second.handler_;
 	if (epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev) == -1)
 	{
 		std::cerr << "server:error:epoll_ctl_mod:" << strerror(errno) << '\n';
+	}
+	else
+	{
+		it->second.events_ = event_type;
+	}
+}
+
+int Reactor::eventMask(int fd) const
+{
+	std::map<int, HandlerEntry>::const_iterator it = handlers_.find(fd);
+
+	if (it == handlers_.end())
+	{
+		return 0;
+	}
+	return it->second.events_;
+}
+
+void Reactor::sweepTimeouts(time_t now)
+{
+	std::map<int, HandlerEntry>::const_iterator it = handlers_.begin();
+
+	while (it != handlers_.end())
+	{
+		IEventHandler* handler = it->second.handler_;
+		it++;
+		if (handler->isTimedOut(now))
+		{
+			handler->handleTimeout();
+		}
 	}
 }
 
@@ -91,6 +175,8 @@ void Reactor::run()
 {
 	while (true)
 	{
+		sweepTimeouts(time(NULL));
+		reapRetired();
 		int active_fds = waitForEvents();
 		if (active_fds < 0)
 		{
@@ -111,18 +197,21 @@ void Reactor::run()
 int Reactor::waitForEvents()
 {
 	return epoll_wait(
-		epoll_fd_, events_.data(), static_cast<int>(events_.size()), -1);
+		epoll_fd_, &events_[0], static_cast<int>(events_.size()), 1000);
 }
 
-void Reactor::handleHangup(int fd)
+void Reactor::handleHangup(IEventHandler* handler)
 {
-	unregisterHandler(fd);
+	handler->handleReadEvent();
 }
 
-void Reactor::handleError(int fd)
+void Reactor::handleError(IEventHandler* handler)
 {
-	std::cerr << "server:error:EPOLLERR on fd " << fd << '\n';
-	unregisterHandler(fd);
+	if (handler->getFd() >= 0)
+	{
+		std::cerr << "server:error:EPOLLERR on fd " << handler->getFd() << '\n';
+	}
+	handler->handleReadEvent();
 }
 
 void Reactor::dispatch(int active_fds)
@@ -141,11 +230,11 @@ void Reactor::dispatch(int active_fds)
 		}
 		if (static_cast<bool>(events_[n].events & EPOLLHUP))
 		{
-			handleHangup(handler->getFd());
+			handleHangup(handler);
 		}
 		if (static_cast<bool>(events_[n].events & EPOLLERR))
 		{
-			handleError(handler->getFd());
+			handleError(handler);
 		}
 	}
 }
