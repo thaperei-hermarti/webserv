@@ -19,7 +19,6 @@
 #include "cgi/CgiHandler.hpp"
 #include "config/ServerConfig.hpp"
 #include <cctype>
-#include <cerrno>
 #include <cstddef>
 #include <string>
 #include <unistd.h>
@@ -190,16 +189,7 @@ void Connection::handleReadEvent()
 		return;
 	}
 	bytes_read = recv(fd_, buffer, READ_CHUNK, 0);
-	if (bytes_read < 0)
-	{
-		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
-		{
-			return;
-		}
-		closeConnection();
-		return;
-	}
-	if (bytes_read == 0)
+	if (bytes_read <= 0)
 	{
 		if (!out_buffer_.empty())
 		{
@@ -227,16 +217,7 @@ void Connection::handleWriteEvent()
 		return;
 	}
 	bytes_sent = send(fd_, &out_buffer_[0], out_buffer_.size(), 0);
-	if (bytes_sent < 0)
-	{
-		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
-		{
-			return;
-		}
-		closeConnection();
-		return;
-	}
-	if (bytes_sent == 0)
+	if (bytes_sent <= 0)
 	{
 		closeConnection();
 		return;
