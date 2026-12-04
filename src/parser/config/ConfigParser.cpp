@@ -427,20 +427,26 @@ void ConfigParser::parseClientMaxBodySizeDirective(ServerConfig* server,
 												   LocationConfig* location)
 {
 	consume(WORD, "client_max_body_size");
-	const int MEGABYTES = parseNumber("body size");
-	if (consumeValue("m").value_ != "m" || MEGABYTES < 0)
+	const int SIZE = parseNumber("body size");
+	if (SIZE < 0)
 	{
-		throw std::runtime_error("client_max_body_size requires megabytes");
+		throw std::runtime_error("client_max_body_size must be positive");
+	}
+	std::size_t bytes = static_cast<std::size_t>(SIZE);
+	if (lexer_.peek().type_ == WORD && lexer_.peek().value_ == "m")
+	{
+		lexer_.advance();
+		bytes *= 1024 * 1024;
 	}
 	consume(SEMICOLON, ";");
-	const std::size_t BYTES = static_cast<std::size_t>(MEGABYTES) * 1024 * 1024;
 	if (server != 0)
 	{
-		server->client_max_body_size_ = BYTES;
+		server->client_max_body_size_ = bytes;
 	}
 	if (location != 0)
 	{
-		location->client_max_body_size_ = BYTES;
+		location->client_max_body_size_ = bytes;
+		location->client_max_body_size_set_ = true;
 	}
 }
 

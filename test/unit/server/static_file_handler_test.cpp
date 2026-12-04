@@ -76,6 +76,35 @@ TEST(StaticFileHandlerTest, ResolvePathUsesRootForExactLocation)
 	EXPECT_EQ("/tmp/www", StaticFileHandler::resolvePath("/kapouet", config));
 }
 
+// Scenario: a location ending in a slash receives the bare directory path.
+//   Given : location "/kapouet/" rooted at "/tmp/www"
+//   When  : "/kapouet" is resolved
+//   Then  : the location root itself is returned
+TEST(StaticFileHandlerTest, ResolvePathUsesRootForBareSlashLocation)
+{
+	LocationConfig config = locationWithRoot("/kapouet/", "/tmp/www");
+
+	EXPECT_EQ("/tmp/www", StaticFileHandler::resolvePath("/kapouet", config));
+}
+
+// Scenario: a directory is requested without its trailing slash.
+//   Given : location "/gallery/" rooted at "www/gallery"
+//   When  : "/gallery" is handled
+//   Then  : the client is redirected to the slash form
+TEST(StaticFileHandlerTest, HandleRedirectsBareDirectoryPath)
+{
+	StaticFileHandler handler;
+	LocationConfig config = locationWithRoot("/gallery/", "www/gallery");
+	HttpRequest request;
+	request.setUri("/gallery");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(301, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("\r\nLocation: /gallery/\r\n"));
+}
+
 // Scenario: both the location and the root end with a slash.
 //   Given : location "/assets/" rooted at "/srv/assets/"
 //   When  : "/assets/css/app.css" is resolved
@@ -294,15 +323,15 @@ TEST(StaticFileHandlerTest, HandleGeneratesDirectoryListingWhenAutoindexOn)
 // Scenario: a directory has no index and autoindex is disabled.
 //   Given : location "/" rooted at "www" with autoindex off
 //   When  : "/gallery/" is handled
-//   Then  : access is forbidden
-TEST(StaticFileHandlerTest, HandleReturnsForbiddenWhenAutoindexOff)
+//   Then  : the directory is reported as not found
+TEST(StaticFileHandlerTest, HandleReturnsNotFoundWhenAutoindexOff)
 {
 	StaticFileHandler handler;
 	LocationConfig config = locationWithRoot("/", "www");
 	HttpRequest request;
 	request.setUri("/gallery/");
 
-	EXPECT_EQ(403, handler.handle(request, config).getStatusCode());
+	EXPECT_EQ(404, handler.handle(request, config).getStatusCode());
 }
 
 // Scenario: a file URI incorrectly ends with a slash.
