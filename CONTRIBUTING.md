@@ -21,6 +21,8 @@ make setup
 | clang-tidy      | `make lint`                           | auto-installed
 | GoogleTest      | `make test-run` (unit tests)          | auto-installed
 | valgrind        | `make test-run-valgrind`              | auto-installed
+| hey             | `make test-stress` (load generator)   | auto-installed (needs Go)
+| python3         | `make test-stress` (stress scripts)   | system
 | cmake, git      | building GoogleTest from source       | system
 
 Missing tools are installed automatically — no sudo required. The installer tries, in order:
@@ -73,7 +75,10 @@ make format-check   # verify formatting without modifying files
 make lint           # run clang-tidy
 make test-run       # build and run the GoogleTest suite
 make test-run-valgrind  # run tests under valgrind (leaks, fds)
+make test-stress    # run the resilience/stress suite against a live server
 ```
+
+`make test-stress` builds the server, installs the external tools it needs (`make stress-tools`), then runs every script in `scripts/stress/`; each script starts its own server on a free port. The suite covers parser fuzzing, slow-loris, pipelining/keep-alive, descriptor exhaustion, and sustained load from two independent clients (`load.py` and `hey`). It needs `python3`, and `fd_exhaustion.py` reads `/proc`, so that script is Linux-only.
 
 The `pre-commit` hook runs `format-check`, `lint`, and a full rebuild automatically. Run `make format` first if it complains about formatting, then re-stage your files.
 
