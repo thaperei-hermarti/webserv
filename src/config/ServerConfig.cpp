@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:20:51 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:20:52 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -35,7 +35,7 @@ static bool locationMatches(const std::string& path, const std::string& prefix)
 
 ServerConfig::ServerConfig()
 	: host_("localhost"), ports_(1, 80), index_file_(1, "index.html"),
-	  client_max_body_size_(1024 * 1024), idle_timeout_(30)
+	  client_max_body_size_(1024 * 1024), idle_timeout_(30), header_timeout_(10)
 {
 }
 
@@ -44,7 +44,8 @@ ServerConfig::ServerConfig(const ServerConfig& other)
 	  server_names_(other.server_names_), root_(other.root_),
 	  index_file_(other.index_file_), error_pages_(other.error_pages_),
 	  client_max_body_size_(other.client_max_body_size_),
-	  locations_(other.locations_), idle_timeout_(other.idle_timeout_)
+	  locations_(other.locations_), idle_timeout_(other.idle_timeout_),
+	  header_timeout_(other.header_timeout_)
 {
 }
 
@@ -61,6 +62,7 @@ ServerConfig& ServerConfig::operator=(const ServerConfig& other)
 		client_max_body_size_ = other.client_max_body_size_;
 		locations_ = other.locations_;
 		idle_timeout_ = other.idle_timeout_;
+		header_timeout_ = other.header_timeout_;
 	}
 	return *this;
 }

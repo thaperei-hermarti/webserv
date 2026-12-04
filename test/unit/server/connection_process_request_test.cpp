@@ -118,6 +118,20 @@ bool writeAll(int fd, const std::string& data)
 	}
 	return true;
 }
+
+std::size_t countOccurrences(const std::string& haystack,
+							 const std::string& needle)
+{
+	std::size_t count = 0;
+	std::size_t at = haystack.find(needle);
+
+	while (at != std::string::npos)
+	{
+		++count;
+		at = haystack.find(needle, at + needle.size());
+	}
+	return count;
+}
 } // namespace
 
 class ConnectionProcessRequestTest : public ::testing::Test
@@ -235,28 +249,117 @@ TEST_F(ConnectionProcessRequestTest, IncompleteRequestWaitsForMoreBytes)
 	EXPECT_NE(-1, connection().getFd());
 }
 
-TEST_F(ConnectionProcessRequestTest, PipelinedRequestLeavesTheRemainderBuffered)
+// Scenario: two requests arrive in one read, with no further traffic.
+//   Given : a client writes two complete requests in a single segment
+//   When  : the one readable event is handled
+//   Then  : both requests are answered without waiting for another event
+TEST_F(ConnectionProcessRequestTest, PipelinedRequestsAreAllAnsweredInOneRead)
 {
 	deliver(std::string(kSimpleGet) + kSecondGet);
 
 	const HttpResponse* response = connection().getCurrentResponse();
 	ASSERT_NE(nullptr, response);
 	EXPECT_EQ(200, response->getStatusCode());
-	EXPECT_EQ(std::string(kSecondGet), connection().getInBuffer());
-	EXPECT_EQ(response->toString(), connection().getOutBuffer());
+	EXPECT_TRUE(connection().getInBuffer().empty());
+	EXPECT_EQ(
+		2u,
+		countOccurrences(connection().getOutBuffer(), "HTTP/1.1 200 OK\r\n"));
 	EXPECT_TRUE(connection().wantsWrite());
 }
 
-TEST_F(ConnectionProcessRequestTest,
-	   BufferedPipelinedRequestIsProcessedOnTheNextRead)
+// Scenario: a pipelined batch is followed by a later, separate request.
+//   Given : two requests in one segment, then a third one afterwards
+//   When  : each readable event is handled
+//   Then  : all three requests are answered in order and nothing stays buffered
+TEST_F(ConnectionProcessRequestTest, PipelinedAndLaterRequestsAreAllAnswered)
 {
 	deliver(std::string(kSimpleGet) + kSecondGet);
 	deliver(kThirdGet);
 
-	const HttpResponse* response = connection().getCurrentResponse();
-	ASSERT_NE(nullptr, response);
-	EXPECT_EQ(200, response->getStatusCode());
-	EXPECT_EQ(std::string(kThirdGet), connection().getInBuffer());
+	EXPECT_TRUE(connection().getInBuffer().empty());
+	EXPECT_EQ(
+		3u,
+		countOccurrences(connection().getOutBuffer(), "HTTP/1.1 200 OK\r\n"));
+}
+
+// Scenario: the client asks for the connection to be closed.
+//   Given : a request carrying "Connection: close"
+//   When  : the queued response is flushed
+//   Then  : the server answers with "Connection: close" and closes the socket
+TEST_F(ConnectionProcessRequestTest,
+	   ConnectionCloseRequestClosesAfterTheResponseFlushes)
+{
+	deliver("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+
+	ASSERT_NE(nullptr, connection().getCurrentResponse());
+	EXPECT_NE(std::string::npos,
+			  connection().getOutBuffer().find("\r\nConnection: close\r\n"));
+
+	connection().handleWriteEvent();
+
+	EXPECT_EQ(-1, connection().getFd());
+	EXPECT_EQ(CLOSED, connection().getState());
+	EXPECT_TRUE(connection().getOutBuffer().empty());
+}
+
+// Scenario: a default HTTP/1.1 request keeps the connection reusable.
+//   Given : a request without any Connection header
+//   When  : the queued response is flushed
+//   Then  : the server advertises keep-alive and keeps the socket open
+TEST_F(ConnectionProcessRequestTest,
+	   KeepAliveRequestStaysOpenAfterTheResponseFlushes)
+{
+	deliver(kSimpleGet);
+
+	ASSERT_NE(nullptr, connection().getCurrentResponse());
+	EXPECT_NE(
+		std::string::npos,
+		connection().getOutBuffer().find("\r\nConnection: keep-alive\r\n"));
+
+	connection().handleWriteEvent();
+
+	EXPECT_NE(-1, connection().getFd());
+	EXPECT_NE(CLOSED, connection().getState());
+	EXPECT_TRUE(connection().getOutBuffer().empty());
+}
+
+// Scenario: HTTP/1.0 defaults to closing unless keep-alive is requested.
+//   Given : a bare HTTP/1.0 request
+//   When  : the response is produced
+//   Then  : it carries "Connection: close" and the socket closes after flush
+TEST_F(ConnectionProcessRequestTest, Http10RequestClosesByDefault)
+{
+	deliver("GET / HTTP/1.0\r\nHost: localhost\r\n\r\n");
+
+	ASSERT_NE(nullptr, connection().getCurrentResponse());
+	EXPECT_NE(std::string::npos,
+			  connection().getOutBuffer().find("\r\nConnection: close\r\n"));
+
+	connection().handleWriteEvent();
+
+	EXPECT_EQ(-1, connection().getFd());
+	EXPECT_EQ(CLOSED, connection().getState());
+}
+
+// Scenario: a close request followed by pipelined bytes.
+//   Given : "Connection: close" and a second request in the same segment
+//   When  : the readable event is handled
+//   Then  : only the closing request is answered; the pipeline is dropped
+TEST_F(ConnectionProcessRequestTest, CloseRequestDropsTheRestOfThePipeline)
+{
+	deliver(std::string("GET / HTTP/1.1\r\nHost: localhost\r\n"
+						"Connection: close\r\n\r\n") +
+			kSecondGet);
+
+	EXPECT_EQ(
+		1u,
+		countOccurrences(connection().getOutBuffer(), "HTTP/1.1 200 OK\r\n"));
+	EXPECT_EQ(std::string(kSecondGet), connection().getInBuffer());
+
+	connection().handleWriteEvent();
+
+	EXPECT_EQ(-1, connection().getFd());
+	EXPECT_EQ(CLOSED, connection().getState());
 }
 
 // Scenario: two responses are produced on separate read events.
