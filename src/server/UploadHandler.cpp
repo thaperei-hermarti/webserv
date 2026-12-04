@@ -97,21 +97,33 @@ std::string UploadHandler::extractFilename(const std::string& uri,
 {
 	const std::string PATH = pathWithoutQuery(uri);
 
-	if (config.path_.empty() || PATH.size() < config.path_.size() ||
-		PATH.compare(0, config.path_.size(), config.path_) != 0)
+	if (config.path_.empty())
 	{
 		return "";
 	}
-	if (PATH.size() > config.path_.size() &&
-		config.path_[config.path_.size() - 1] != '/' &&
-		PATH[config.path_.size()] != '/')
+	std::string base = config.path_;
+	if (base.size() > 1 && base[base.size() - 1] == '/')
+	{
+		base.erase(base.size() - 1);
+	}
+	if (PATH.size() < base.size() || PATH.compare(0, base.size(), base) != 0)
 	{
 		return "";
 	}
-	std::string name = PATH.substr(config.path_.size());
+	if (PATH.size() > base.size() && base[base.size() - 1] != '/' &&
+		PATH[base.size()] != '/')
+	{
+		return "";
+	}
+	std::string name = PATH.substr(base.size());
 	if (!name.empty() && name[0] == '/')
 	{
 		name.erase(0, 1);
+	}
+	if (name.empty())
+	{
+		const std::size_t SLASH = base.rfind('/');
+		name = base.substr(SLASH + 1);
 	}
 	return name;
 }

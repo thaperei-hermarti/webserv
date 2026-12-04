@@ -25,7 +25,7 @@
 #include <sys/types.h>
 
 Connection::Connection(int fd, ServerConfig& config, Reactor& reactor)
-	: fd_(fd), state_(READING_HEADERS),
+	: fd_(fd), state_(READING_HEADERS), in_buffer_(), fed_(0), out_buffer_(),
 	  request_parser_(config.getClientMaxBodySize()), current_request_(NULL),
 	  current_response_(NULL), server_config_(config), reactor_(&reactor),
 	  router_(), cgi_handler_(NULL), last_activity_(time(NULL)),
@@ -45,7 +45,8 @@ Connection::~Connection()
 
 Connection::Connection(const Connection& other)
 	: fd_(other.fd_), state_(other.state_), in_buffer_(other.in_buffer_),
-	  out_buffer_(other.out_buffer_), request_parser_(other.request_parser_),
+	  fed_(other.fed_), out_buffer_(other.out_buffer_),
+	  request_parser_(other.request_parser_),
 	  current_request_(other.current_request_),
 	  current_response_(other.current_response_
 							? new HttpResponse(*other.current_response_)
@@ -63,6 +64,7 @@ Connection& Connection::operator=(const Connection& other)
 		fd_ = other.fd_;
 		state_ = other.state_;
 		in_buffer_ = other.in_buffer_;
+		fed_ = other.fed_;
 		out_buffer_ = other.out_buffer_;
 		request_parser_ = other.request_parser_;
 		current_request_ = other.current_request_;
@@ -134,7 +136,10 @@ void Connection::handleReadEvent()
 		closeConnection();
 		return;
 	}
-	in_buffer_.append(buffer, bytes_read);
+	in_buffer_.append(buffer, static_cast<std::size_t>(bytes_read));
+	request_parser_.feed(&in_buffer_[fed_],
+						 static_cast<std::size_t>(bytes_read));
+	fed_ += static_cast<std::size_t>(bytes_read);
 	last_activity_ = time(NULL);
 	processRequest();
 }
@@ -203,8 +208,8 @@ void Connection::processRequest()
 		return;
 	}
 
-	request_parser_.reset();
-	request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+	const bool HEAD_REQUEST =
+		request_parser_.getRequest().getMethod() == "HEAD";
 
 	if (request_parser_.isError())
 	{
@@ -212,9 +217,11 @@ void Connection::processRequest()
 		HttpResponse* response = new HttpResponse();
 		response->setStatus(
 			status, status == 413 ? "Payload Too Large" : "Bad Request");
+		response->setSuppressBody(HEAD_REQUEST);
 		delete current_response_;
 		current_response_ = response;
 		in_buffer_.clear();
+		fed_ = 0;
 		request_parser_.reset();
 		sendResponse(*current_response_);
 		return;
@@ -227,10 +234,17 @@ void Connection::processRequest()
 
 	HttpResponse* response = new HttpResponse(
 		router_.route(request_parser_.getRequest(), server_config_));
+	response->setSuppressBody(HEAD_REQUEST);
 	delete current_response_;
 	current_response_ = response;
 	in_buffer_.erase(0, request_parser_.consumed());
 	request_parser_.reset();
+	fed_ = 0;
+	if (!in_buffer_.empty())
+	{
+		request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+		fed_ = in_buffer_.size();
+	}
 	sendResponse(*current_response_);
 }
 
