@@ -6,3 +6,5 @@ compile_commands.json
 tags
 www/uploads/*
 !www/uploads/.gitkeep
+__pycache__/
+*.pyc
