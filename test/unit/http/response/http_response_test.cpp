@@ -76,6 +76,22 @@ TEST(HttpResponseTest, BodyIsWrittenAfterBlankLine)
 			  "hello world");
 }
 
+// Scenario: a HEAD response must advertise the entity length without sending it.
+//   Given : a body and setSuppressBody(true)
+//   When  : toString() serializes it
+//   Then  : Content-Length matches the body and no body bytes follow
+TEST(HttpResponseTest, SuppressedBodyKeepsContentLengthOnly)
+{
+	HttpResponse response;
+	response.setBody("hello world");
+	response.setSuppressBody(true);
+
+	EXPECT_EQ(response.toString(),
+			  "HTTP/1.1 200 OK\r\n"
+			  "Content-Length: 11\r\n"
+			  "\r\n");
+}
+
 // Scenario: headers are added out of alphabetical order.
 //   Given : X-Zeta, X-Alpha and Content-Type set in that order
 //   When  : toString() serializes it

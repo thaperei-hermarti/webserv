@@ -33,7 +33,8 @@ static bool containsLineBreak(const std::string& value)
 		   value.find('\n') != std::string::npos;
 }
 
-HttpResponse::HttpResponse() : status_code_(200), status_message_("OK")
+HttpResponse::HttpResponse()
+	: status_code_(200), status_message_("OK"), suppress_body_(false)
 {
 }
 
@@ -43,7 +44,8 @@ HttpResponse::~HttpResponse()
 
 HttpResponse::HttpResponse(const HttpResponse& other)
 	: status_code_(other.status_code_), status_message_(other.status_message_),
-	  headers_(other.headers_), body_(other.body_)
+	  headers_(other.headers_), body_(other.body_),
+	  suppress_body_(other.suppress_body_)
 {
 }
 
@@ -55,6 +57,7 @@ HttpResponse& HttpResponse::operator=(const HttpResponse& other)
 		status_message_ = other.status_message_;
 		headers_ = other.headers_;
 		body_ = other.body_;
+		suppress_body_ = other.suppress_body_;
 		serialized_response_.clear();
 	}
 	return *this;
@@ -95,6 +98,12 @@ void HttpResponse::setBody(const std::string& body)
 	serialized_response_.clear();
 }
 
+void HttpResponse::setSuppressBody(bool suppress)
+{
+	suppress_body_ = suppress;
+	serialized_response_.clear();
+}
+
 const std::string& HttpResponse::toString() const
 {
 	typedef std::pair<std::string, std::string> HeaderEntry;
@@ -113,7 +122,10 @@ const std::string& HttpResponse::toString() const
 	const bool informational = status_code_ >= 100 && status_code_ < 200;
 	const bool no_content = status_code_ == 204;
 	const bool not_modified = status_code_ == 304;
-	const bool body_allowed = !informational && !no_content && !not_modified;
+	const bool body_allowed =
+		!informational && !no_content && !not_modified && !suppress_body_;
+	const bool headers_only =
+		suppress_body_ && !informational && !no_content && !not_modified;
 	HeaderMap::const_iterator content_length =
 		sorted_headers.find("content-length");
 
@@ -123,7 +135,7 @@ const std::string& HttpResponse::toString() const
 		response << ' ' << status_message_;
 	response << "\r\n";
 
-	if (body_allowed)
+	if (body_allowed || headers_only)
 	{
 		std::string length;
 		if (content_length != sorted_headers.end() && body_.empty())

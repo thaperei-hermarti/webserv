@@ -13,6 +13,7 @@
 #ifndef WEBSERV_SERVER_CONNECTION_HPP
 #define WEBSERV_SERVER_CONNECTION_HPP
 
+#include <cstddef>
 #include <ctime>
 #include <string>
 
@@ -55,6 +56,7 @@ class Connection : public IEventHandler
 	int fd_;
 	ConnState state_;
 	std::string in_buffer_;
+	std::size_t fed_;
 	std::string out_buffer_;
 	HttpRequestParser request_parser_;
 	HttpRequest* current_request_;

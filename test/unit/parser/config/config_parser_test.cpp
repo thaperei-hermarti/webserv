@@ -78,6 +78,7 @@ TEST(ConfigParserTest, ParsesAllSupportedDirectives)
 	ASSERT_EQ(1u, location.index_file_.size());
 	EXPECT_EQ("files.html", location.index_file_[0]);
 	EXPECT_EQ(2u * 1024u * 1024u, location.client_max_body_size_);
+	EXPECT_TRUE(location.client_max_body_size_set_);
 	ASSERT_EQ(3u, location.allowed_methods_.size());
 	EXPECT_TRUE(location.autoindex_);
 	EXPECT_TRUE(location.upload_enabled_);
@@ -101,6 +102,20 @@ TEST(ConfigParserTest, AppliesDocumentedDefaults)
 	ASSERT_EQ(1u, servers[0].locations_[0].index_file_.size());
 	EXPECT_EQ("index.html", servers[0].locations_[0].index_file_[0]);
 	ASSERT_EQ(3u, servers[0].locations_[0].allowed_methods_.size());
+	EXPECT_FALSE(servers[0].locations_[0].client_max_body_size_set_);
+}
+
+TEST(ConfigParserTest, ParsesBodySizeWithoutUnitAsBytes)
+{
+	std::vector<ServerConfig> servers =
+		parseContents("server { root /one; client_max_body_size 100;\n"
+					  " location /post_body { client_max_body_size 100; } }\n");
+
+	ASSERT_EQ(1u, servers.size());
+	EXPECT_EQ(100u, servers[0].client_max_body_size_);
+	ASSERT_EQ(1u, servers[0].locations_.size());
+	EXPECT_EQ(100u, servers[0].locations_[0].client_max_body_size_);
+	EXPECT_TRUE(servers[0].locations_[0].client_max_body_size_set_);
 }
 
 TEST(ConfigParserTest, ParsesMultipleServerBlocks)
