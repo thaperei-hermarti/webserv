@@ -74,12 +74,12 @@ int HttpResponse::getStatusCode() const
 
 void HttpResponse::setHeader(const std::string& name, const std::string& value)
 {
-	const std::string lower_name = toLower(name);
+	const std::string LOWER_NAME = toLower(name);
 	for (std::map<std::string, std::string>::iterator it = headers_.begin();
 		 it != headers_.end();
 		 ++it)
 	{
-		if (toLower(it->first) == lower_name)
+		if (toLower(it->first) == LOWER_NAME)
 		{
 			headers_.erase(it);
 			break;
@@ -106,28 +106,34 @@ const std::string& HttpResponse::toString() const
 		 ++it)
 	{
 		if (!containsLineBreak(it->first) && !containsLineBreak(it->second))
+		{
 			sorted_headers[toLower(it->first)] =
 				std::make_pair(it->first, it->second);
+		}
 	}
 
-	const bool informational = status_code_ >= 100 && status_code_ < 200;
-	const bool no_content = status_code_ == 204;
-	const bool not_modified = status_code_ == 304;
-	const bool body_allowed = !informational && !no_content && !not_modified;
+	const bool INFORMATIONAL = status_code_ >= 100 && status_code_ < 200;
+	const bool NO_CONTENT = status_code_ == 204;
+	const bool NOT_MODIFIED = status_code_ == 304;
+	const bool BODY_ALLOWED = !INFORMATIONAL && !NO_CONTENT && !NOT_MODIFIED;
 	HeaderMap::const_iterator content_length =
 		sorted_headers.find("content-length");
 
 	std::ostringstream response;
 	response << "HTTP/1.1 " << status_code_;
 	if (!status_message_.empty())
+	{
 		response << ' ' << status_message_;
+	}
 	response << "\r\n";
 
-	if (body_allowed)
+	if (BODY_ALLOWED)
 	{
 		std::string length;
 		if (content_length != sorted_headers.end() && body_.empty())
+		{
 			length = content_length->second.second;
+		}
 		else
 		{
 			std::ostringstream length_stream;
@@ -139,7 +145,7 @@ const std::string& HttpResponse::toString() const
 						 : "Content-Length")
 				 << ": " << length << "\r\n";
 	}
-	else if (not_modified && content_length != sorted_headers.end())
+	else if (NOT_MODIFIED && content_length != sorted_headers.end())
 	{
 		response << content_length->second.first << ": "
 				 << content_length->second.second << "\r\n";
@@ -150,11 +156,15 @@ const std::string& HttpResponse::toString() const
 		 ++it)
 	{
 		if (it->first != "content-length")
+		{
 			response << it->second.first << ": " << it->second.second << "\r\n";
+		}
 	}
 	response << "\r\n";
-	if (body_allowed)
+	if (BODY_ALLOWED)
+	{
 		response << body_;
+	}
 
 	serialized_response_ = response.str();
 	return serialized_response_;

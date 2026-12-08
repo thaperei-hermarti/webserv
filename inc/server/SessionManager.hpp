@@ -31,7 +31,7 @@ class SessionManager
 	void cleanupExpired();
 
   private:
-	std::string generateSessionId() const;
+	static std::string generateSessionId();
 
 	std::map<std::string, Session> sessions_;
 };

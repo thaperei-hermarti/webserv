@@ -34,12 +34,13 @@ Reactor::Reactor() : epoll_fd_(epoll_create(1))
 
 Reactor::~Reactor()
 {
-	reapRetired();
-	for (std::size_t i = 0; i < owned_.size(); ++i)
+	while (!owned_.empty())
 	{
-		delete owned_[i];
+		IEventHandler* handler = owned_.back();
+		owned_.pop_back();
+		delete handler;
 	}
-	owned_.clear();
+	reapRetired();
 	if (epoll_fd_ >= 0)
 	{
 		close(epoll_fd_);
@@ -158,12 +159,18 @@ int Reactor::eventMask(int fd) const
 
 void Reactor::sweepTimeouts(time_t now)
 {
-	std::map<int, HandlerEntry>::const_iterator it = handlers_.begin();
-
-	while (it != handlers_.end())
+	std::vector<IEventHandler*> handlers;
+	for (std::map<int, HandlerEntry>::const_iterator it = handlers_.begin();
+		 it != handlers_.end();
+		 ++it)
 	{
-		IEventHandler* handler = it->second.handler_;
-		it++;
+		handlers.push_back(it->second.handler_);
+	}
+	for (std::vector<IEventHandler*>::const_iterator it = handlers.begin();
+		 it != handlers.end();
+		 ++it)
+	{
+		IEventHandler* handler = *it;
 		if (handler->isTimedOut(now))
 		{
 			handler->handleTimeout();

@@ -27,11 +27,12 @@ class Router
 	Router(const Router& other);
 	Router& operator=(const Router& other);
 
-	HttpResponse route(HttpRequest& request, ServerConfig& config);
+	static HttpResponse route(HttpRequest& request, ServerConfig& config);
+	static bool isCgiRequest(HttpRequest& request, ServerConfig& config);
 
   private:
-	HttpResponse dispatchToHandler(LocationConfig& config,
-								   HttpRequest& request);
+	static HttpResponse dispatchToHandler(LocationConfig& config,
+										  HttpRequest& request);
 };
 
 #endif

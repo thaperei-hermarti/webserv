@@ -26,12 +26,12 @@
 
 static std::string pathWithoutQuery(const std::string& uri)
 {
-	const std::size_t query = uri.find('?');
-	if (query == std::string::npos)
+	const std::size_t QUERY = uri.find('?');
+	if (QUERY == std::string::npos)
 	{
 		return uri;
 	}
-	return uri.substr(0, query);
+	return uri.substr(0, QUERY);
 }
 
 static bool hasParentSegment(const std::string& path)
@@ -39,18 +39,18 @@ static bool hasParentSegment(const std::string& path)
 	std::size_t start = 0;
 	while (start <= path.size())
 	{
-		const std::size_t slash = path.find('/', start);
-		const std::size_t end =
-			slash == std::string::npos ? path.size() : slash;
-		if (end - start == 2 && path.compare(start, 2, "..") == 0)
+		const std::size_t SLASH = path.find('/', start);
+		const std::size_t END =
+			SLASH == std::string::npos ? path.size() : SLASH;
+		if (END - start == 2 && path.compare(start, 2, "..") == 0)
 		{
 			return true;
 		}
-		if (slash == std::string::npos)
+		if (SLASH == std::string::npos)
 		{
 			break;
 		}
-		start = slash + 1;
+		start = SLASH + 1;
 	}
 	return false;
 }
@@ -134,8 +134,8 @@ static std::string encodePathSegment(const std::string& value)
 	for (std::size_t i = 0; i < value.size(); ++i)
 	{
 		const unsigned char CHARACTER = static_cast<unsigned char>(value[i]);
-		if (std::isalnum(CHARACTER) || CHARACTER == '-' || CHARACTER == '_' ||
-			CHARACTER == '.' || CHARACTER == '~')
+		if ((std::isalnum(CHARACTER) != 0) || CHARACTER == '-' ||
+			CHARACTER == '_' || CHARACTER == '.' || CHARACTER == '~')
 		{
 			encoded += static_cast<char>(CHARACTER);
 		}
@@ -151,12 +151,12 @@ static std::string encodePathSegment(const std::string& value)
 
 static std::string redirectUriWithSlash(const std::string& uri)
 {
-	const std::size_t query = uri.find('?');
-	if (query == std::string::npos)
+	const std::size_t QUERY = uri.find('?');
+	if (QUERY == std::string::npos)
 	{
 		return uri + "/";
 	}
-	return uri.substr(0, query) + "/" + uri.substr(query);
+	return uri.substr(0, QUERY) + "/" + uri.substr(QUERY);
 }
 
 static std::string findIndexFile(const std::string& path,
@@ -164,11 +164,11 @@ static std::string findIndexFile(const std::string& path,
 {
 	for (std::size_t i = 0; i < index_files.size(); ++i)
 	{
-		const std::string candidate = joinPath(path, index_files[i]);
-		if (FileConfig::getTypePath(candidate) == 1 &&
-			FileConfig::checkFileAccess(candidate, R_OK) == 0)
+		const std::string CANDIDATE = joinPath(path, index_files[i]);
+		if (FileConfig::getTypePath(CANDIDATE) == 1 &&
+			FileConfig::checkFileAccess(CANDIDATE, R_OK) == 0)
 		{
-			return candidate;
+			return CANDIDATE;
 		}
 	}
 	return "";
@@ -185,23 +185,23 @@ static HttpResponse statusResponse(int code, const std::string& reason)
 std::string StaticFileHandler::resolvePath(const std::string& uri,
 										   const LocationConfig& config)
 {
-	const std::string path = pathWithoutQuery(uri);
-	if (path.empty() || config.path_.empty() || config.root_.empty() ||
-		path.compare(0, config.path_.size(), config.path_) != 0)
+	const std::string PATH = pathWithoutQuery(uri);
+	if (PATH.empty() || config.path_.empty() || config.root_.empty() ||
+		PATH.compare(0, config.path_.size(), config.path_) != 0)
 	{
 		return "";
 	}
-	const std::string suffix = path.substr(config.path_.size());
-	if (!suffix.empty() && suffix[0] != '/' &&
+	const std::string SUFFIX = PATH.substr(config.path_.size());
+	if (!SUFFIX.empty() && SUFFIX[0] != '/' &&
 		config.path_[config.path_.size() - 1] != '/')
 	{
 		return "";
 	}
-	if (hasParentSegment(path))
+	if (hasParentSegment(PATH))
 	{
 		return "";
 	}
-	return joinPath(config.root_, suffix);
+	return joinPath(config.root_, SUFFIX);
 }
 
 StaticFileHandler::StaticFileHandler()
@@ -226,41 +226,41 @@ StaticFileHandler& StaticFileHandler::operator=(const StaticFileHandler& other)
 HttpResponse StaticFileHandler::handle(HttpRequest& request,
 									   LocationConfig& config)
 {
-	const std::string uri = pathWithoutQuery(request.getUri());
-	const std::string path = resolvePath(request.getUri(), config);
-	if (path.empty())
+	const std::string URI = pathWithoutQuery(request.getUri());
+	const std::string PATH = resolvePath(request.getUri(), config);
+	if (PATH.empty())
 	{
 		return statusResponse(400, "Bad Request");
 	}
 
-	const int type = FileConfig::getTypePath(path);
-	if (type == 1)
+	const int TYPE = FileConfig::getTypePath(PATH);
+	if (TYPE == 1)
 	{
-		if (hasTrailingSlash(uri))
+		if (hasTrailingSlash(URI))
 		{
 			return statusResponse(404, "Not Found");
 		}
-		return serveFile(path);
+		return serveFile(PATH);
 	}
-	if (type == 2)
+	if (TYPE == 2)
 	{
-		if (!hasTrailingSlash(uri))
+		if (!hasTrailingSlash(URI))
 		{
 			return ResponseBuilder::buildRedirect(
 				redirectUriWithSlash(request.getUri()), 301);
 		}
-		const std::string index_path = findIndexFile(path, config.index_file_);
-		if (!index_path.empty())
+		const std::string INDEX_PATH = findIndexFile(PATH, config.index_file_);
+		if (!INDEX_PATH.empty())
 		{
-			return serveFile(index_path);
+			return serveFile(INDEX_PATH);
 		}
 		if (config.autoindex_)
 		{
-			return listDirectory(path, uri);
+			return listDirectory(PATH, URI);
 		}
 		return statusResponse(403, "Forbidden");
 	}
-	if (type == -1)
+	if (TYPE == -1)
 	{
 		return statusResponse(404, "Not Found");
 	}
@@ -298,9 +298,9 @@ HttpResponse StaticFileHandler::listDirectory(const std::string& path,
 		errno = 0;
 		entry = readdir(directory);
 	}
-	const int read_error = errno;
+	const int READ_ERROR = errno;
 	closedir(directory);
-	if (read_error != 0)
+	if (READ_ERROR != 0)
 	{
 		return statusResponse(500, "Internal Server Error");
 	}

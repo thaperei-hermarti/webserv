@@ -30,7 +30,7 @@ Acceptor::Acceptor(const std::string& host,
 				   int port,
 				   ServerConfig& config,
 				   Reactor& reactor)
-	: listen_fd_(-1), config_(&config), reactor_(&reactor)
+	: listen_fd_(-1), port_(port), config_(&config), reactor_(&reactor)
 {
 	std::ostringstream os;
 	struct addrinfo hints;
@@ -117,7 +117,7 @@ Acceptor::~Acceptor()
 }
 
 Acceptor::Acceptor(const Acceptor& other)
-	: listen_fd_(other.listen_fd_), config_(other.config_),
+	: listen_fd_(other.listen_fd_), port_(other.port_), config_(other.config_),
 	  reactor_(other.reactor_)
 {
 }
@@ -127,6 +127,7 @@ Acceptor& Acceptor::operator=(const Acceptor& other)
 	if (this != &other)
 	{
 		listen_fd_ = other.listen_fd_;
+		port_ = other.port_;
 		config_ = other.config_;
 		reactor_ = other.reactor_;
 	}
@@ -183,6 +184,6 @@ void Acceptor::acceptNewClient()
 			continue;
 		}
 		reactor_->registerOwnedHandler(
-			new Connection(client_fd, *config_, *reactor_), READ);
+			new Connection(client_fd, *config_, *reactor_, port_), READ);
 	}
 }
