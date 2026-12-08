@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <sstream>
 
+#include "cgi/CgiHandler.hpp"
 #include "config/ServerConfig.hpp"
 #include "http/request/HttpRequest.hpp"
 #include "http/response/ResponseBuilder.hpp"
@@ -92,14 +93,26 @@ HttpResponse Router::route(HttpRequest& request, ServerConfig& config)
 		return response;
 	}
 
-	const int status = response.getStatusCode();
-	response = ResponseBuilder::buildErrorResponse(status, config);
-	if (status == 405)
+	const int STATUS = response.getStatusCode();
+	response = ResponseBuilder::buildErrorResponse(STATUS, config);
+	if (STATUS == 405)
 	{
 		response.setHeader("Allow",
 						   allowedMethodList(location->allowed_methods_));
 	}
 	return response;
+}
+
+bool Router::isCgiRequest(HttpRequest& request, ServerConfig& config)
+{
+	LocationConfig* location = config.matchLocation(request.getUri());
+	if (location == NULL ||
+		!isMethodAllowed(location->allowed_methods_, request.getMethod()) ||
+		!location->redirect_.empty())
+	{
+		return false;
+	}
+	return CgiHandler::matchesRequest(request, *location);
 }
 
 HttpResponse Router::dispatchToHandler(LocationConfig& config,

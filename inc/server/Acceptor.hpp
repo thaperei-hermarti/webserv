@@ -40,6 +40,7 @@ class Acceptor : public IEventHandler
 	void acceptNewClient();
 
 	int listen_fd_;
+	int port_;
 	ServerConfig* config_;
 	Reactor* reactor_;
 };
