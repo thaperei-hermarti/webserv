@@ -1,43 +1,3 @@
-<<<<<<< HEAD
-/* ************************************************************************** */
-/*                                                                            */
-/*                                                        :::      ::::::::   */
-/*   router_test.cpp                                    :+:      :+:    :+:   */
-/*                                                    +:+ +:+         +:+     */
-/*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
-/*                                                +#+#+#+#+#+   +#+           */
-/*   Created: 2026/08/14 13:25:38 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:25:39 by hermarti         ###   ########.fr       */
-/*                                                                            */
-/* ************************************************************************** */
-
-#include "server/Router.hpp"
-
-#include "config/ServerConfig.hpp"
-#include "http/request/HttpRequest.hpp"
-
-#include <gtest/gtest.h>
-
-// Scenario: the request URI does not match any configured location.
-//   Given : a server with one location "/api"
-//   When  : "/missing" is routed
-//   Then  : the router returns 404 instead of dispatching to an arbitrary location
-TEST(RouterTest, NoMatchingLocationReturnsNotFound)
-{
-	Router router;
-	ServerConfig config;
-	LocationConfig location;
-	location.path_ = "/api";
-	config.locations_.push_back(location);
-	HttpRequest request;
-	request.setUri("/missing");
-
-	HttpResponse response = router.route(request, config);
-
-	EXPECT_EQ(404, response.getStatusCode());
-}
-||||||| 72d8e3f
-=======
 /* ************************************************************************** */
 /*                                                                            */
 /*                                                        :::      ::::::::   */
@@ -231,6 +191,30 @@ TEST(RouterTest, MalformedRedirectReturns500)
 	EXPECT_EQ(500, response.getStatusCode());
 	EXPECT_NE(std::string::npos,
 			  response.toString().find("<h1>500 Internal Server Error</h1>"));
+}
+
+TEST(RouterTest, CgiDispatchFollowsMethodAndRedirectRules)
+{
+	Router router;
+	ServerConfig config;
+	LocationConfig location;
+	location.path_ = "/cgi";
+	location.allowed_methods_.clear();
+	location.allowed_methods_.push_back("GET");
+	location.cgi_extensions_[".py"] = "/usr/bin/python3";
+	config.locations_.push_back(location);
+	HttpRequest request;
+	request.setMethod("GET");
+	request.setUri("/cgi/hello.py?name=webserv");
+
+	EXPECT_TRUE(router.isCgiRequest(request, config));
+
+	request.setMethod("POST");
+	EXPECT_FALSE(router.isCgiRequest(request, config));
+
+	request.setMethod("GET");
+	config.locations_[0].redirect_ = "302 /";
+	EXPECT_FALSE(router.isCgiRequest(request, config));
 }
 
 // Scenario: the default configuration serves the fixture site.
@@ -445,4 +429,3 @@ TEST_F(RouterPostDeleteTest, DeleteDirectoryIsForbidden)
 	EXPECT_EQ(403, router.route(request, config_).getStatusCode());
 	EXPECT_TRUE(std::filesystem::is_directory(store_ + "/folder"));
 }
->>>>>>> dev
