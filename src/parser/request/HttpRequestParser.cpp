@@ -33,15 +33,15 @@ static std::size_t hexValue(char c)
 	}
 	if (c >= 'a' && c <= 'f')
 	{
-		return static_cast<std::size_t>(c - 'a' + 10);
+		return c - 'a' + 10;
 	}
-	return static_cast<std::size_t>(c - 'A' + 10);
+	return c - 'A' + 10;
 }
 
 HttpRequestParser::HttpRequestParser(std::size_t max_body_size)
-	: buffer_(), cursor_(0), body_remaining_(0), consumed_(0), chunked_(false),
-	  error_status_(400), state_(REQUEST_LINE), max_body_size_(max_body_size),
-	  request_()
+	: cursor_(0), body_remaining_(0), consumed_(0), chunked_(false),
+	  error_status_(400), state_(REQUEST_LINE), max_body_size_(max_body_size)
+
 {
 }
 
@@ -268,19 +268,19 @@ void HttpRequestParser::parseHeaders()
 			return;
 		}
 		std::size_t length = 0;
-		const std::size_t limit_quotient = max_body_size_ / 10;
-		const std::size_t limit_remainder = max_body_size_ % 10;
+		const std::size_t LIMIT_QUOTIENT = max_body_size_ / 10;
+		const std::size_t LIMIT_REMAINDER = max_body_size_ % 10;
 		for (std::size_t i = 0; i < value.size(); ++i)
 		{
-			const std::size_t digit = static_cast<std::size_t>(value[i] - '0');
-			if (length > limit_quotient ||
-				(length == limit_quotient && digit > limit_remainder))
+			const std::size_t DIGIT = static_cast<std::size_t>(value[i] - '0');
+			if (length > LIMIT_QUOTIENT ||
+				(length == LIMIT_QUOTIENT && DIGIT > LIMIT_REMAINDER))
 			{
 				error_status_ = 413;
 				state_ = ERROR;
 				return;
 			}
-			length = (length * 10) + digit;
+			length = (length * 10) + DIGIT;
 		}
 		body_remaining_ = length;
 		if (length == 0)
@@ -324,27 +324,29 @@ void HttpRequestParser::unchunkBody()
 	std::string size_line = buffer_.substr(cursor_, line_end - cursor_);
 	std::size_t size = 0;
 	std::size_t i = 0;
-	const std::size_t limit_quotient = max_body_size_ / 16;
-	const std::size_t limit_remainder = max_body_size_ % 16;
+	const std::size_t LIMIT_QUOTIENT = max_body_size_ / 16;
+	const std::size_t LIMIT_REMAINDER = max_body_size_ % 16;
 	for (; i < size_line.size(); ++i)
 	{
 		char c = size_line[i];
 		if (c == ';')
+		{
 			break;
-		if (!std::isxdigit(static_cast<unsigned char>(c)))
+		}
+		if (std::isxdigit(static_cast<unsigned char>(c)) == 0)
 		{
 			state_ = ERROR;
 			return;
 		}
-		const std::size_t digit = hexValue(c);
-		if (size > limit_quotient ||
-			(size == limit_quotient && digit > limit_remainder))
+		const std::size_t DIGIT = hexValue(c);
+		if (size > LIMIT_QUOTIENT ||
+			(size == LIMIT_QUOTIENT && DIGIT > LIMIT_REMAINDER))
 		{
 			error_status_ = 413;
 			state_ = ERROR;
 			return;
 		}
-		size = (size * 16) + digit;
+		size = (size * 16) + DIGIT;
 	}
 	if (i == 0)
 	{
@@ -357,35 +359,35 @@ void HttpRequestParser::unchunkBody()
 		state_ = ERROR;
 		return;
 	}
-	const std::size_t data_start = line_end + 2;
-	const std::size_t available = buffer_.size() - data_start;
+	const std::size_t DATA_START = line_end + 2;
+	const std::size_t AVAILABLE = buffer_.size() - DATA_START;
 	if (size == 0)
 	{
-		if (available < 2)
+		if (AVAILABLE < 2)
 		{
 			return;
 		}
-		if (buffer_[data_start] != '\r' || buffer_[data_start + 1] != '\n')
+		if (buffer_[DATA_START] != '\r' || buffer_[DATA_START + 1] != '\n')
 		{
 			state_ = ERROR;
 			return;
 		}
-		cursor_ = data_start + 2;
+		cursor_ = DATA_START + 2;
 		state_ = DONE;
 		return;
 	}
-	if (size > available || available - size < 2)
+	if (size > AVAILABLE || AVAILABLE - size < 2)
 	{
 		return;
 	}
-	if (buffer_[data_start + size] != '\r' ||
-		buffer_[data_start + size + 1] != '\n')
+	if (buffer_[DATA_START + size] != '\r' ||
+		buffer_[DATA_START + size + 1] != '\n')
 	{
 		state_ = ERROR;
 		return;
 	}
-	request_.setBody(request_.getBody() + buffer_.substr(data_start, size));
-	cursor_ = data_start + size + 2;
+	request_.setBody(request_.getBody() + buffer_.substr(DATA_START, size));
+	cursor_ = DATA_START + size + 2;
 }
 
 std::size_t HttpRequestParser::consumed() const
