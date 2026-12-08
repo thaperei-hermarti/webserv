@@ -1,26 +1,3 @@
-<<<<<<< HEAD
-/* ************************************************************************** */
-/*                                                                            */
-/*                                                        :::      ::::::::   */
-/*   delete_handler_test.cpp                            :+:      :+:    :+:   */
-/*                                                    +:+ +:+         +:+     */
-/*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
-/*                                                +#+#+#+#+#+   +#+           */
-/*   Created: 2026/08/14 13:25:16 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:25:16 by hermarti         ###   ########.fr       */
-/*                                                                            */
-/* ************************************************************************** */
-
-#include "server/DeleteHandler.hpp"
-
-#include <gtest/gtest.h>
-
-TEST(DeleteHandlerTest, HeaderCompiles)
-{
-	SUCCEED();
-}
-||||||| 72d8e3f
-=======
 /* ************************************************************************** */
 /*                                                                            */
 /*                                                        :::      ::::::::   */
@@ -179,4 +156,3 @@ TEST_F(DeleteHandlerTest, DeniedWhenParentNotWritable)
 	EXPECT_TRUE(std::filesystem::exists(store_ + "/locked/note.txt"));
 	chmod((store_ + "/locked").c_str(), 0700);
 }
->>>>>>> dev
