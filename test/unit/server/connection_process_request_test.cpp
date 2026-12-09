@@ -20,9 +20,12 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <fcntl.h>
+#include <fstream>
 #include <string>
 #include <sys/socket.h>
+#include <thread>
 #include <unistd.h>
 
 namespace
@@ -32,6 +35,42 @@ const char* const kSecondGet =
 	"GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n";
 const char* const kThirdGet =
 	"GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n";
+
+class StopReactor : public std::exception
+{
+  public:
+	const char* what() const noexcept override
+	{
+		return "stop test reactor";
+	}
+};
+
+class StopHandler : public IEventHandler
+{
+  public:
+	explicit StopHandler(int fd) : fd_(fd)
+	{
+	}
+
+	int getFd() const
+	{
+		return fd_;
+	}
+
+	void handleReadEvent()
+	{
+		char byte;
+		::read(fd_, &byte, 1);
+		throw StopReactor();
+	}
+
+	void handleWriteEvent()
+	{
+	}
+
+  private:
+	int fd_;
+};
 
 // Owns a socketpair whose first end is handed to Connection.
 class PairFds
@@ -190,6 +229,210 @@ TEST_F(ConnectionProcessRequestTest,
 	EXPECT_EQ(response->toString(), connection().getOutBuffer());
 	EXPECT_TRUE(connection().wantsWrite());
 	EXPECT_NE(-1, connection().getFd());
+}
+
+TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
+{
+	char directory[] = "/tmp/webserv_cgi_integration_XXXXXX";
+	char* created = ::mkdtemp(directory);
+	ASSERT_NE(nullptr, created);
+	const std::string root(created);
+	const std::string script_path = root + "/hello.sh";
+	const std::string post_script_path = root + "/post.sh";
+	const std::string redirect_script_path = root + "/redirect.sh";
+	const std::string passthrough_script_path = root + "/passthrough.sh";
+	const std::string failed_script_path = root + "/failed.sh";
+	const std::string empty_script_path = root + "/empty.sh";
+	const std::string static_path = root + "/after.txt";
+	const std::string error_page_path = root + "/gateway.html";
+	{
+		std::ofstream script(script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\n"
+				  "body=\"${SCRIPT_NAME}|${SCRIPT_FILENAME}|${QUERY_STRING}|"
+				  "${SERVER_PORT}\"\n"
+				  "printf 'HTTP/1.1 404 Not Found\\r\\n"
+				  "Content-Type: text/plain\\r\\n"
+				  "Content-Length: %s\\r\\n\\r\\n%s' "
+				  "\"${#body}\" \"$body\"\n";
+	}
+	{
+		std::ofstream script(post_script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\n"
+				  "body=$(cat)\n"
+				  "printf 'HTTP/1.1 200 OK\\r\\n"
+				  "Content-Type: text/plain\\r\\n"
+				  "Content-Length: %s\\r\\n\\r\\n%s' "
+				  "\"${#body}\" \"$body\"\n";
+	}
+	{
+		std::ofstream script(redirect_script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\n"
+				  "printf 'HTTP/1.1 302 Found\\r\\n"
+				  "Location: https://example.test/next\\r\\n"
+				  "Content-Length: 0\\r\\n\\r\\n'\n";
+	}
+	{
+		std::ofstream script(passthrough_script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\n"
+				  "printf 'HTTP/1.1 299 Raw Status\\r\\nx-RaW: VaLuE\\r\\n"
+				  "Content-Length: 4\\r\\n\\r\\nraw!'\n";
+	}
+	{
+		std::ofstream script(failed_script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\nexit 1\n";
+	}
+	{
+		std::ofstream script(empty_script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\nexit 0\n";
+	}
+	{
+		std::ofstream output(static_path.c_str());
+		ASSERT_TRUE(output.is_open());
+		output << "after CGI";
+	}
+	{
+		std::ofstream output(error_page_path.c_str());
+		ASSERT_TRUE(output.is_open());
+		output << "gateway failure page";
+	}
+
+	PairFds pair;
+	ASSERT_TRUE(pair.ok()) << std::strerror(errno);
+	ASSERT_TRUE(setNonBlocking(pair.read_end())) << std::strerror(errno);
+	ServerConfig config;
+	config.ports_.clear();
+	config.ports_.push_back(8080);
+	LocationConfig location;
+	location.path_ = "/";
+	location.root_ = root;
+	location.allowed_methods_.clear();
+	location.allowed_methods_.push_back("GET");
+	location.allowed_methods_.push_back("POST");
+	location.cgi_extensions_[".sh"] = "/bin/sh";
+	config.locations_.push_back(location);
+	config.error_pages_[502] = error_page_path;
+
+	Reactor reactor;
+	Connection connection(pair.read_end(), config, reactor, 8080);
+	reactor.registerHandler(&connection, READ);
+
+	int wakeup[2] = {-1, -1};
+	ASSERT_EQ(0, ::pipe(wakeup)) << std::strerror(errno);
+	StopHandler stopper(wakeup[0]);
+	reactor.registerHandler(&stopper, READ);
+	std::thread loop(
+		[&reactor]()
+		{
+			try
+			{
+				reactor.run();
+			}
+			catch (const StopReactor&)
+			{
+			}
+		});
+
+	const std::string requests =
+		"GET /hello.sh?name=webserv HTTP/1.1\r\n"
+		"Host: example.test:9000\r\n\r\n"
+		"GET /after.txt HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
+		"POST /post.sh HTTP/1.1\r\nHost: example.test:9000\r\n"
+		"Content-Length: 9\r\n\r\npost-body"
+		"GET /redirect.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
+		"GET /passthrough.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
+		"GET /failed.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
+		"GET /empty.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n";
+	const bool request_written = writeAll(pair.client_end(), requests);
+	std::string received;
+	char buffer[4096];
+	for (int waited = 0; request_written && waited < 5000; ++waited)
+	{
+		const ssize_t bytes =
+			::recv(pair.client_end(), buffer, sizeof(buffer), MSG_DONTWAIT);
+		if (bytes > 0)
+		{
+			received.append(buffer, static_cast<std::size_t>(bytes));
+		}
+		const std::size_t first_gateway = received.find("gateway failure page");
+		if (first_gateway != std::string::npos &&
+			received.find("gateway failure page", first_gateway + 1) !=
+				std::string::npos)
+		{
+			break;
+		}
+		::usleep(1000);
+	}
+	const char wake = 'x';
+	(void) ::write(wakeup[1], &wake, 1);
+	loop.join();
+	::close(wakeup[0]);
+	::close(wakeup[1]);
+	::unlink(script_path.c_str());
+	::unlink(post_script_path.c_str());
+	::unlink(redirect_script_path.c_str());
+	::unlink(passthrough_script_path.c_str());
+	::unlink(failed_script_path.c_str());
+	::unlink(empty_script_path.c_str());
+	::unlink(static_path.c_str());
+	::unlink(error_page_path.c_str());
+	::rmdir(root.c_str());
+	ASSERT_TRUE(request_written) << std::strerror(errno);
+
+	const std::string cgi_body =
+		"/hello.sh|" + script_path + "|name=webserv|9000";
+	const std::size_t cgi_response = received.find("HTTP/1.1 404 Not Found");
+	const std::size_t cgi_body_pos = received.find(cgi_body);
+	const std::size_t static_response = received.find("HTTP/1.1 200 OK");
+	const std::size_t static_body = received.find("after CGI");
+	const std::size_t post_response =
+		received.find("HTTP/1.1 200 OK", static_response + 1);
+	const std::size_t post_body = received.find("post-body");
+	const std::size_t redirect_response = received.find("HTTP/1.1 302 Found");
+	const std::size_t redirect_location =
+		received.find("Location: https://example.test/next");
+	const std::string raw_response =
+		"HTTP/1.1 299 Raw Status\r\nx-RaW: VaLuE\r\n"
+		"Content-Length: 4\r\n\r\nraw!";
+	const std::size_t raw_cgi_response = received.find(raw_response);
+	const std::size_t first_gateway = received.find("HTTP/1.1 502 Bad Gateway");
+	const std::size_t second_gateway = received.find(
+		"HTTP/1.1 502 Bad Gateway",
+		first_gateway == std::string::npos ? 0 : first_gateway + 1);
+	const std::size_t first_gateway_body =
+		received.find("gateway failure page", first_gateway);
+	const std::size_t second_gateway_body =
+		received.find("gateway failure page", second_gateway);
+	EXPECT_NE(std::string::npos, cgi_response);
+	EXPECT_NE(std::string::npos, cgi_body_pos);
+	EXPECT_NE(std::string::npos, static_response);
+	EXPECT_NE(std::string::npos, static_body);
+	EXPECT_NE(std::string::npos, post_response);
+	EXPECT_NE(std::string::npos, post_body);
+	EXPECT_NE(std::string::npos, redirect_response);
+	EXPECT_NE(std::string::npos, redirect_location);
+	EXPECT_NE(std::string::npos, raw_cgi_response);
+	EXPECT_NE(std::string::npos, first_gateway);
+	EXPECT_NE(std::string::npos, second_gateway);
+	EXPECT_NE(std::string::npos, first_gateway_body);
+	EXPECT_NE(std::string::npos, second_gateway_body);
+	EXPECT_LT(cgi_response, cgi_body_pos);
+	EXPECT_LT(cgi_body_pos, static_response);
+	EXPECT_LT(static_response, static_body);
+	EXPECT_LT(static_body, post_response);
+	EXPECT_LT(post_response, post_body);
+	EXPECT_LT(post_body, redirect_response);
+	EXPECT_LT(redirect_response, redirect_location);
+	EXPECT_LT(redirect_location, raw_cgi_response);
+	EXPECT_LT(raw_cgi_response, first_gateway);
+	EXPECT_LT(first_gateway, first_gateway_body);
+	EXPECT_LT(first_gateway_body, second_gateway);
+	EXPECT_LT(second_gateway, second_gateway_body);
 }
 
 // Scenario: the queued response must be the byte-exact serialization.

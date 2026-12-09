@@ -14,12 +14,12 @@
 
 static std::string pathWithoutQuery(const std::string& uri)
 {
-	const std::size_t query = uri.find('?');
-	if (query == std::string::npos)
+	const std::size_t QUERY = uri.find('?');
+	if (QUERY == std::string::npos)
 	{
 		return uri;
 	}
-	return uri.substr(0, query);
+	return uri.substr(0, QUERY);
 }
 
 static bool locationMatches(const std::string& path, const std::string& prefix)
@@ -67,12 +67,12 @@ ServerConfig& ServerConfig::operator=(const ServerConfig& other)
 
 LocationConfig* ServerConfig::matchLocation(const std::string& uri)
 {
-	const std::string path = pathWithoutQuery(uri);
+	const std::string PATH = pathWithoutQuery(uri);
 	LocationConfig* best = NULL;
 	for (std::size_t i = 0; i < locations_.size(); ++i)
 	{
 		LocationConfig& candidate = locations_[i];
-		if (!locationMatches(path, candidate.path_))
+		if (!locationMatches(PATH, candidate.path_))
 		{
 			continue;
 		}

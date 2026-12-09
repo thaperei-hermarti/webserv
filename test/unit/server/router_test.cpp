@@ -193,6 +193,30 @@ TEST(RouterTest, MalformedRedirectReturns500)
 			  response.toString().find("<h1>500 Internal Server Error</h1>"));
 }
 
+TEST(RouterTest, CgiDispatchFollowsMethodAndRedirectRules)
+{
+	Router router;
+	ServerConfig config;
+	LocationConfig location;
+	location.path_ = "/cgi";
+	location.allowed_methods_.clear();
+	location.allowed_methods_.push_back("GET");
+	location.cgi_extensions_[".py"] = "/usr/bin/python3";
+	config.locations_.push_back(location);
+	HttpRequest request;
+	request.setMethod("GET");
+	request.setUri("/cgi/hello.py?name=webserv");
+
+	EXPECT_TRUE(router.isCgiRequest(request, config));
+
+	request.setMethod("POST");
+	EXPECT_FALSE(router.isCgiRequest(request, config));
+
+	request.setMethod("GET");
+	config.locations_[0].redirect_ = "302 /";
+	EXPECT_FALSE(router.isCgiRequest(request, config));
+}
+
 // Scenario: the default configuration serves the fixture site.
 //   Given : config/default.conf and the files under "www"
 //   When  : the fixture routes are requested

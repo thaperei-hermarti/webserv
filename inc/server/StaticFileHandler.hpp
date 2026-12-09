@@ -30,8 +30,9 @@ class StaticFileHandler : public IRequestHandler
 								   const LocationConfig& config);
 
   private:
-	HttpResponse serveFile(const std::string& path);
-	HttpResponse listDirectory(const std::string& path, const std::string& uri);
+	static HttpResponse serveFile(const std::string& path);
+	static HttpResponse listDirectory(const std::string& path,
+									  const std::string& uri);
 };
 
 #endif

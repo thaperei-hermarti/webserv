@@ -325,6 +325,7 @@ TEST_F(ConnectionTest, ReadEventWithNothingPendingIsSafeAndSilent)
 	EXPECT_TRUE(echoed.empty())
 		<< "nothing was pending, so nothing should be echoed: [" << echoed
 		<< "]";
+	EXPECT_NE(-1, connection().getFd());
 }
 
 TEST_F(ConnectionTest, ReadEventDoesNotStartTheWritePathYet)
@@ -630,6 +631,19 @@ TEST_F(ConnectionTest, PartialWriteKeepsTheUnsentSuffix)
 		<< "the payload fit in one send(); no partial write was forced";
 	EXPECT_EQ(payload.substr(0, received.size()), received);
 	EXPECT_EQ(payload.substr(received.size()), connection().getOutBuffer());
+	EXPECT_TRUE(connection().wantsWrite());
+}
+
+TEST_F(ConnectionTest, WouldBlockKeepsConnectionAndPendingOutput)
+{
+	reactor().registerHandler(&connection(), READ);
+	ASSERT_TRUE(setSmallSendBuffer(wired_fd())) << std::strerror(errno);
+
+	connection().queueOutput(makePayload(1 << 20));
+	connection().handleWriteEvent();
+	connection().handleWriteEvent();
+
+	EXPECT_NE(-1, connection().getFd());
 	EXPECT_TRUE(connection().wantsWrite());
 }
 

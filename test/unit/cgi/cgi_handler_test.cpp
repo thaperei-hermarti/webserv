@@ -55,9 +55,11 @@ TEST(CgiHandlerTest, BuildsGetEnvironment)
 {
 	HttpRequest request;
 	LocationConfig config;
+	config.path_ = "/";
 	config.root_ = "/var/www/cgi-bin";
+	config.cgi_extensions_[".py"] = "/usr/bin/python3";
 	std::map<std::string, std::string> headers;
-	headers["host"] = "example.test";
+	headers["host"] = "example.test:8080";
 	headers["x-request-id"] = "abc-123";
 	setRequest(request, "GET", "/hello.py?name=webserv", "", headers);
 
@@ -70,11 +72,15 @@ TEST(CgiHandlerTest, BuildsGetEnvironment)
 		environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
-						"SCRIPT_NAME=/hello.py?name=webserv"),
+						"SCRIPT_NAME=/hello.py"),
 			  environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
-						"SCRIPT_FILENAME=/var/www/cgi-bin"),
+						"SCRIPT_FILENAME=/var/www/cgi-bin/hello.py"),
+			  environment.end());
+	EXPECT_NE(std::find(environment.begin(),
+						environment.end(),
+						"QUERY_STRING=name=webserv"),
 			  environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
@@ -94,6 +100,7 @@ TEST(CgiHandlerTest, BuildsPostEnvironmentAndNullTerminatesArray)
 	HttpRequest request;
 	LocationConfig config;
 	config.root_ = "/srv/cgi";
+	config.cgi_extensions_[".py"] = "/usr/bin/python3";
 	std::map<std::string, std::string> headers;
 	headers["content-type"] = "application/x-www-form-urlencoded";
 	headers["content-length"] = "12";
@@ -111,4 +118,78 @@ TEST(CgiHandlerTest, BuildsPostEnvironmentAndNullTerminatesArray)
 	EXPECT_NE(std::find(values.begin(), values.end(), "CONTENT_LENGTH=12"),
 			  values.end());
 	EXPECT_EQ(environment[values.size()], static_cast<char*>(NULL));
+}
+
+TEST(CgiHandlerTest, BuildsScriptPathInfoAndUsesListenerPortFallback)
+{
+	HttpRequest request;
+	LocationConfig config;
+	config.path_ = "/cgi";
+	config.root_ = "/srv/cgi";
+	config.cgi_extensions_[".py"] = "/usr/bin/python3";
+	std::map<std::string, std::string> headers;
+	headers["host"] = "example.test";
+	setRequest(request, "GET", "/cgi/hello.py/docs?x=1", "", headers);
+
+	CgiHandler handler;
+	handler.buildEnv(request, config, "example.test", 8080);
+	const std::vector<std::string> environment =
+		asStrings(handler.toCharArray());
+
+	EXPECT_NE(std::find(environment.begin(),
+						environment.end(),
+						"SCRIPT_NAME=/cgi/hello.py"),
+			  environment.end());
+	EXPECT_NE(std::find(environment.begin(),
+						environment.end(),
+						"SCRIPT_FILENAME=/srv/cgi/hello.py"),
+			  environment.end());
+	EXPECT_NE(
+		std::find(environment.begin(), environment.end(), "PATH_INFO=/docs"),
+		environment.end());
+	EXPECT_NE(std::find(environment.begin(),
+						environment.end(),
+						"PATH_TRANSLATED=/srv/cgi/docs"),
+			  environment.end());
+	EXPECT_NE(
+		std::find(environment.begin(), environment.end(), "QUERY_STRING=x=1"),
+		environment.end());
+	EXPECT_NE(
+		std::find(environment.begin(), environment.end(), "SERVER_PORT=8080"),
+		environment.end());
+}
+
+TEST(CgiHandlerTest, ParsesBracketedIpv6HostAuthority)
+{
+	HttpRequest request;
+	LocationConfig config;
+	config.cgi_extensions_[".py"] = "/usr/bin/python3";
+	std::map<std::string, std::string> headers;
+	headers["host"] = "[::1]:9000";
+	setRequest(request, "GET", "/hello.py", "", headers);
+
+	CgiHandler handler;
+	handler.buildEnv(request, config, "[::1]:9000", 8080);
+	const std::vector<std::string> environment =
+		asStrings(handler.toCharArray());
+
+	EXPECT_NE(
+		std::find(environment.begin(), environment.end(), "SERVER_NAME=::1"),
+		environment.end());
+	EXPECT_NE(
+		std::find(environment.begin(), environment.end(), "SERVER_PORT=9000"),
+		environment.end());
+}
+
+TEST(CgiHandlerTest, TimesOutWithGatewayTimeout)
+{
+	CgiHandler handler;
+	handler.start_time_ = time(NULL) - TIMEOUT_CGI;
+	handler.child_exited_ = true;
+	handler.stdout_eof_ = true;
+
+	ASSERT_TRUE(handler.isTimedOut(time(NULL)));
+	handler.handleTimeout();
+
+	EXPECT_EQ(504, handler.getResponse().getStatusCode());
 }
