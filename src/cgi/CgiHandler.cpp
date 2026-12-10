@@ -606,6 +606,7 @@ void CgiHandler::finish()
 	{
 		sink_->onCgiComplete(this, output_buffer_, gateway_error_);
 	}
+	std::string().swap(output_buffer_);
 }
 
 void CgiHandler::fail(int status, const std::string& reason)

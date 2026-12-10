@@ -397,12 +397,13 @@ std::size_t HttpRequestParser::consumed() const
 
 void HttpRequestParser::reset()
 {
-	buffer_.clear();
+	std::string().swap(buffer_);
 	cursor_ = 0;
 	body_remaining_ = 0;
 	chunked_ = false;
 	state_ = REQUEST_LINE;
 	request_ = HttpRequest();
+	request_.releaseBody();
 	consumed_ = 0;
 	error_status_ = 400;
 }
