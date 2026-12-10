@@ -1,15 +1,14 @@
-print("HTTP/1.1 200 OK")
-print("Content-type: text/html\r\n\r\n")
-print()
+import sys
 
-print("""
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <title>CGI Handler</title>
-            </head>
-            <body>
-                <h1>Hello from Python CGI!</h1>
-            </body>
-        </html>
-""")
+body = """<!DOCTYPE html>
+<html>
+    <head>
+        <title>CGI Handler</title>
+    </head>
+    <body>
+        <h1>Hello from Python CGI!</h1>
+    </body>
+</html>
+"""
+sys.stdout.write("Content-Type: text/html; charset=utf-8\r\n\r\n")
+sys.stdout.write(body)

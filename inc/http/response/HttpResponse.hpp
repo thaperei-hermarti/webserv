@@ -27,6 +27,7 @@ class HttpResponse
 	void setStatus(int status_code, const std::string& status_message);
 	void setHeader(const std::string& name, const std::string& value);
 	void setBody(const std::string& body);
+	void setSuppressBody(bool suppress);
 	int getStatusCode() const;
 	const std::string& toString() const;
 
@@ -35,6 +36,7 @@ class HttpResponse
 	std::string status_message_;
 	std::map<std::string, std::string> headers_;
 	std::string body_;
+	bool suppress_body_;
 	mutable std::string serialized_response_;
 };
 

@@ -248,38 +248,33 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	{
 		std::ofstream script(script_path.c_str());
 		ASSERT_TRUE(script.is_open());
-		script << "#!/bin/sh\n"
-				  "body=\"${SCRIPT_NAME}|${SCRIPT_FILENAME}|${QUERY_STRING}|"
-				  "${SERVER_PORT}\"\n"
-				  "printf 'HTTP/1.1 404 Not Found\\r\\n"
-				  "Content-Type: text/plain\\r\\n"
-				  "Content-Length: %s\\r\\n\\r\\n%s' "
-				  "\"${#body}\" \"$body\"\n";
+		script
+			<< "#!/bin/sh\n"
+			   "body=\"|${SCRIPT_FILENAME}|${QUERY_STRING}|${SERVER_PORT}\"\n"
+			   "printf 'Status: 404 Not Found\\r\\n"
+			   "Content-Type: text/plain\\r\\n\\r\\n%s' \"$body\"\n";
 	}
 	{
 		std::ofstream script(post_script_path.c_str());
 		ASSERT_TRUE(script.is_open());
 		script << "#!/bin/sh\n"
 				  "body=$(cat)\n"
-				  "printf 'HTTP/1.1 200 OK\\r\\n"
-				  "Content-Type: text/plain\\r\\n"
-				  "Content-Length: %s\\r\\n\\r\\n%s' "
-				  "\"${#body}\" \"$body\"\n";
+				  "printf 'Status: 200 OK\\r\\n"
+				  "Content-Type: text/plain\\r\\n\\r\\n%s' \"$body\"\n";
 	}
 	{
 		std::ofstream script(redirect_script_path.c_str());
 		ASSERT_TRUE(script.is_open());
 		script << "#!/bin/sh\n"
-				  "printf 'HTTP/1.1 302 Found\\r\\n"
-				  "Location: https://example.test/next\\r\\n"
-				  "Content-Length: 0\\r\\n\\r\\n'\n";
+				  "printf 'Status: 302 Found\\r\\n"
+				  "Location: https://example.test/next\\r\\n\\r\\n'\n";
 	}
 	{
 		std::ofstream script(passthrough_script_path.c_str());
 		ASSERT_TRUE(script.is_open());
 		script << "#!/bin/sh\n"
-				  "printf 'HTTP/1.1 299 Raw Status\\r\\nx-RaW: VaLuE\\r\\n"
-				  "Content-Length: 4\\r\\n\\r\\nraw!'\n";
+				  "printf 'Status: 299 Raw Status\\r\\nx-RaW: "
+				  "VaLuE\\r\\n\\r\\nraw!'\n";
 	}
 	{
 		std::ofstream script(failed_script_path.c_str());
@@ -384,8 +379,7 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	::rmdir(root.c_str());
 	ASSERT_TRUE(request_written) << std::strerror(errno);
 
-	const std::string cgi_body =
-		"/hello.sh|" + script_path + "|name=webserv|9000";
+	const std::string cgi_body = "|" + script_path + "|name=webserv|9000";
 	const std::size_t cgi_response = received.find("HTTP/1.1 404 Not Found");
 	const std::size_t cgi_body_pos = received.find(cgi_body);
 	const std::size_t static_response = received.find("HTTP/1.1 200 OK");
@@ -397,8 +391,8 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	const std::size_t redirect_location =
 		received.find("Location: https://example.test/next");
 	const std::string raw_response =
-		"HTTP/1.1 299 Raw Status\r\nx-RaW: VaLuE\r\n"
-		"Content-Length: 4\r\n\r\nraw!";
+		"HTTP/1.1 299 Raw Status\r\nContent-Length: 4\r\n"
+		"x-RaW: VaLuE\r\n\r\nraw!";
 	const std::size_t raw_cgi_response = received.find(raw_response);
 	const std::size_t first_gateway = received.find("HTTP/1.1 502 Bad Gateway");
 	const std::size_t second_gateway = received.find(
@@ -490,6 +484,28 @@ TEST_F(ConnectionProcessRequestTest, PipelinedRequestLeavesTheRemainderBuffered)
 	EXPECT_TRUE(connection().wantsWrite());
 }
 
+// Scenario: a request body arrives across several reads.
+//   Given : a POST with a 20000 byte body split into three writes
+//   When  : each write triggers one read event
+//   Then  : the request completes only after the last chunk
+TEST_F(ConnectionProcessRequestTest, BodySpreadAcrossReadsCompletesOnce)
+{
+	const std::string HEAD = "POST /submit HTTP/1.1\r\nHost: localhost\r\n"
+							 "Content-Length: 20000\r\n\r\n";
+	const std::string BODY(20000, 'a');
+
+	deliver(HEAD + BODY.substr(0, 7000));
+	EXPECT_EQ(nullptr, connection().getCurrentResponse());
+	deliver(BODY.substr(7000, 7000));
+	EXPECT_EQ(nullptr, connection().getCurrentResponse());
+	deliver(BODY.substr(14000));
+
+	const HttpResponse* response = connection().getCurrentResponse();
+	ASSERT_NE(nullptr, response);
+	EXPECT_EQ(302, response->getStatusCode());
+	EXPECT_TRUE(connection().getInBuffer().empty());
+}
+
 TEST_F(ConnectionProcessRequestTest,
 	   BufferedPipelinedRequestIsProcessedOnTheNextRead)
 {
@@ -500,6 +516,23 @@ TEST_F(ConnectionProcessRequestTest,
 	ASSERT_NE(nullptr, response);
 	EXPECT_EQ(200, response->getStatusCode());
 	EXPECT_EQ(std::string(kThirdGet), connection().getInBuffer());
+}
+
+// Scenario: a HEAD request must not receive a body.
+//   Given : a valid HEAD request
+//   When  : the read event processes it
+//   Then  : the headers describe the body and nothing follows the blank line
+TEST_F(ConnectionProcessRequestTest, HeadResponseCarriesNoBody)
+{
+	deliver("HEAD / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+	const HttpResponse* response = connection().getCurrentResponse();
+	ASSERT_NE(nullptr, response);
+	EXPECT_EQ(405, response->getStatusCode());
+	const std::string SERIALIZED = connection().getOutBuffer();
+	EXPECT_NE(std::string::npos, SERIALIZED.find("\r\nContent-Length: "));
+	EXPECT_EQ(std::string::npos, SERIALIZED.find("Content-Length: 0\r\n"));
+	EXPECT_EQ(SERIALIZED.size(), SERIALIZED.find("\r\n\r\n") + 4);
 }
 
 // Scenario: two responses are produced on separate read events.
