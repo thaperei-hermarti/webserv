@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <iostream>
 #include <sys/epoll.h>
 #include <unistd.h>
@@ -24,7 +25,7 @@
 
 Reactor::Reactor() : epoll_fd_(epoll_create(1))
 {
-	if (epoll_fd_ < 0)
+	if (epoll_fd_ < 0 || fcntl(epoll_fd_, F_SETFD, FD_CLOEXEC) == -1)
 	{
 		std::cerr << "server:error:epoll_create:" << strerror(errno) << '\n';
 		exit(EXIT_FAILURE);

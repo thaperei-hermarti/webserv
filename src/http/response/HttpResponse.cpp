@@ -33,7 +33,8 @@ static bool containsLineBreak(const std::string& value)
 		   value.find('\n') != std::string::npos;
 }
 
-HttpResponse::HttpResponse() : status_code_(200), status_message_("OK")
+HttpResponse::HttpResponse()
+	: status_code_(200), status_message_("OK"), suppress_body_(false)
 {
 }
 
@@ -43,7 +44,8 @@ HttpResponse::~HttpResponse()
 
 HttpResponse::HttpResponse(const HttpResponse& other)
 	: status_code_(other.status_code_), status_message_(other.status_message_),
-	  headers_(other.headers_), body_(other.body_)
+	  headers_(other.headers_), body_(other.body_),
+	  suppress_body_(other.suppress_body_)
 {
 }
 
@@ -55,6 +57,7 @@ HttpResponse& HttpResponse::operator=(const HttpResponse& other)
 		status_message_ = other.status_message_;
 		headers_ = other.headers_;
 		body_ = other.body_;
+		suppress_body_ = other.suppress_body_;
 		serialized_response_.clear();
 	}
 	return *this;
@@ -74,12 +77,12 @@ int HttpResponse::getStatusCode() const
 
 void HttpResponse::setHeader(const std::string& name, const std::string& value)
 {
-	const std::string LOWER_NAME = toLower(name);
+	const std::string lower_name = toLower(name);
 	for (std::map<std::string, std::string>::iterator it = headers_.begin();
 		 it != headers_.end();
 		 ++it)
 	{
-		if (toLower(it->first) == LOWER_NAME)
+		if (toLower(it->first) == lower_name)
 		{
 			headers_.erase(it);
 			break;
@@ -95,6 +98,12 @@ void HttpResponse::setBody(const std::string& body)
 	serialized_response_.clear();
 }
 
+void HttpResponse::setSuppressBody(bool suppress)
+{
+	suppress_body_ = suppress;
+	serialized_response_.clear();
+}
+
 const std::string& HttpResponse::toString() const
 {
 	typedef std::pair<std::string, std::string> HeaderEntry;
@@ -106,34 +115,31 @@ const std::string& HttpResponse::toString() const
 		 ++it)
 	{
 		if (!containsLineBreak(it->first) && !containsLineBreak(it->second))
-		{
 			sorted_headers[toLower(it->first)] =
 				std::make_pair(it->first, it->second);
-		}
 	}
 
-	const bool INFORMATIONAL = status_code_ >= 100 && status_code_ < 200;
-	const bool NO_CONTENT = status_code_ == 204;
-	const bool NOT_MODIFIED = status_code_ == 304;
-	const bool BODY_ALLOWED = !INFORMATIONAL && !NO_CONTENT && !NOT_MODIFIED;
+	const bool informational = status_code_ >= 100 && status_code_ < 200;
+	const bool no_content = status_code_ == 204;
+	const bool not_modified = status_code_ == 304;
+	const bool body_allowed =
+		!informational && !no_content && !not_modified && !suppress_body_;
+	const bool headers_only =
+		suppress_body_ && !informational && !no_content && !not_modified;
 	HeaderMap::const_iterator content_length =
 		sorted_headers.find("content-length");
 
 	std::ostringstream response;
 	response << "HTTP/1.1 " << status_code_;
 	if (!status_message_.empty())
-	{
 		response << ' ' << status_message_;
-	}
 	response << "\r\n";
 
-	if (BODY_ALLOWED)
+	if (body_allowed || headers_only)
 	{
 		std::string length;
 		if (content_length != sorted_headers.end() && body_.empty())
-		{
 			length = content_length->second.second;
-		}
 		else
 		{
 			std::ostringstream length_stream;
@@ -145,7 +151,7 @@ const std::string& HttpResponse::toString() const
 						 : "Content-Length")
 				 << ": " << length << "\r\n";
 	}
-	else if (NOT_MODIFIED && content_length != sorted_headers.end())
+	else if (not_modified && content_length != sorted_headers.end())
 	{
 		response << content_length->second.first << ": "
 				 << content_length->second.second << "\r\n";
@@ -156,15 +162,11 @@ const std::string& HttpResponse::toString() const
 		 ++it)
 	{
 		if (it->first != "content-length")
-		{
 			response << it->second.first << ": " << it->second.second << "\r\n";
-		}
 	}
 	response << "\r\n";
-	if (BODY_ALLOWED)
-	{
+	if (body_allowed)
 		response << body_;
-	}
 
 	serialized_response_ = response.str();
 	return serialized_response_;

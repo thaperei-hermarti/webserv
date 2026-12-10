@@ -14,6 +14,7 @@
 #include "config/LocationConfig.hpp"
 #include "server/IEventHandler.hpp"
 #include "server/IRequestHandler.hpp"
+#include "server/Reactor.hpp"
 
 #define private public
 #include "cgi/CgiHandler.hpp"
@@ -36,6 +37,7 @@ void setRequest(HttpRequest& request,
 	const_cast<std::string&>(request.getMethod()) = method;
 	const_cast<std::string&>(request.getUri()) = uri;
 	const_cast<std::string&>(request.getBody()) = body;
+	const_cast<std::string&>(request.getVersion()) = "HTTP/1.1";
 	const_cast<std::map<std::string, std::string>&>(request.getHeaders()) =
 		headers;
 }
@@ -70,9 +72,15 @@ TEST(CgiHandlerTest, BuildsGetEnvironment)
 	EXPECT_NE(
 		std::find(environment.begin(), environment.end(), "REQUEST_METHOD=GET"),
 		environment.end());
+	EXPECT_NE(std::find(environment.begin(), environment.end(), "SCRIPT_NAME="),
+			  environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
-						"SCRIPT_NAME=/hello.py"),
+						"PATH_INFO=/hello.py"),
+			  environment.end());
+	EXPECT_NE(std::find(environment.begin(),
+						environment.end(),
+						"SERVER_PROTOCOL=HTTP/1.1"),
 			  environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
@@ -120,7 +128,7 @@ TEST(CgiHandlerTest, BuildsPostEnvironmentAndNullTerminatesArray)
 	EXPECT_EQ(environment[values.size()], static_cast<char*>(NULL));
 }
 
-TEST(CgiHandlerTest, BuildsScriptPathInfoAndUsesListenerPortFallback)
+TEST(CgiHandlerTest, BuildsPathInfoFromTheRequestPath)
 {
 	HttpRequest request;
 	LocationConfig config;
@@ -136,20 +144,19 @@ TEST(CgiHandlerTest, BuildsScriptPathInfoAndUsesListenerPortFallback)
 	const std::vector<std::string> environment =
 		asStrings(handler.toCharArray());
 
-	EXPECT_NE(std::find(environment.begin(),
-						environment.end(),
-						"SCRIPT_NAME=/cgi/hello.py"),
+	EXPECT_NE(std::find(environment.begin(), environment.end(), "SCRIPT_NAME="),
 			  environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
 						"SCRIPT_FILENAME=/srv/cgi/hello.py"),
 			  environment.end());
-	EXPECT_NE(
-		std::find(environment.begin(), environment.end(), "PATH_INFO=/docs"),
-		environment.end());
 	EXPECT_NE(std::find(environment.begin(),
 						environment.end(),
-						"PATH_TRANSLATED=/srv/cgi/docs"),
+						"PATH_INFO=/cgi/hello.py/docs"),
+			  environment.end());
+	EXPECT_NE(std::find(environment.begin(),
+						environment.end(),
+						"PATH_TRANSLATED=/srv/cgi/hello.py"),
 			  environment.end());
 	EXPECT_NE(
 		std::find(environment.begin(), environment.end(), "QUERY_STRING=x=1"),
@@ -184,7 +191,8 @@ TEST(CgiHandlerTest, ParsesBracketedIpv6HostAuthority)
 TEST(CgiHandlerTest, TimesOutWithGatewayTimeout)
 {
 	CgiHandler handler;
-	handler.start_time_ = time(NULL) - TIMEOUT_CGI;
+	handler.start_time_ = time(NULL) - 60;
+	handler.last_progress_ = time(NULL) - 60;
 	handler.child_exited_ = true;
 	handler.stdout_eof_ = true;
 
@@ -192,4 +200,79 @@ TEST(CgiHandlerTest, TimesOutWithGatewayTimeout)
 	handler.handleTimeout();
 
 	EXPECT_EQ(504, handler.getResponse().getStatusCode());
+}
+
+class StubCgiSink : public ICgiResponseSink
+{
+  public:
+	void onCgiComplete(CgiHandler*, const std::string&, bool)
+	{
+	}
+};
+
+TEST(CgiHandlerTest, ParsesStatusHeadersAndBody)
+{
+	HttpResponse response;
+
+	ASSERT_TRUE(CgiHandler::parseOutput("Status: 201 Created\r\n"
+										"Content-Type: text/plain\r\n"
+										"\r\n"
+										"hello",
+										response));
+
+	EXPECT_EQ(201, response.getStatusCode());
+	EXPECT_NE(std::string::npos, response.toString().find("\r\n\r\nhello"));
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("HTTP/1.1 201 Created\r\n"));
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("Content-Length: 5\r\n"));
+}
+
+TEST(CgiHandlerTest, DefaultsToOkWithoutStatusHeader)
+{
+	HttpResponse response;
+
+	ASSERT_TRUE(CgiHandler::parseOutput("Content-Type: text/html\r\n\r\nabc",
+										response));
+
+	EXPECT_EQ(200, response.getStatusCode());
+	EXPECT_NE(std::string::npos, response.toString().find("\r\n\r\nabc"));
+}
+
+TEST(CgiHandlerTest, RecomputesContentLength)
+{
+	HttpResponse response;
+
+	ASSERT_TRUE(CgiHandler::parseOutput(
+		"Content-Type: text/plain\r\nContent-Length: 99\r\n\r\nabc", response));
+
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("Content-Length: 3\r\n"));
+}
+
+TEST(CgiHandlerTest, RejectsMalformedOutput)
+{
+	HttpResponse response;
+
+	EXPECT_FALSE(CgiHandler::parseOutput("Status: 200 OK\r\nbody", response));
+	EXPECT_FALSE(CgiHandler::parseOutput("no-header-separator", response));
+	EXPECT_FALSE(CgiHandler::parseOutput("Status: nope\r\n\r\n", response));
+}
+
+TEST(CgiHandlerTest, UnresolvableScriptReturnsBadGateway)
+{
+	Reactor reactor;
+	StubCgiSink sink;
+	CgiHandler handler(&reactor, &sink);
+	HttpRequest request;
+	LocationConfig config;
+	config.path_ = "/cgi";
+	config.root_ = "/tmp";
+	config.cgi_extensions_[".py"] = "/usr/bin/python3";
+	std::map<std::string, std::string> headers;
+	headers["host"] = "localhost";
+	setRequest(request, "POST", "/other/missing.py", "body", headers);
+
+	EXPECT_FALSE(handler.start(request, config, "localhost", 80));
+	EXPECT_EQ(502, handler.getResponse().getStatusCode());
 }

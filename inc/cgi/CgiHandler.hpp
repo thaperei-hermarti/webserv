@@ -22,8 +22,6 @@
 #include "http/request/HttpRequest.hpp"
 #include "http/response/HttpResponse.hpp"
 
-#define TIMEOUT_CGI 5
-
 class CgiHandler;
 class IEventHandler;
 class Reactor;
@@ -48,6 +46,7 @@ class CgiHandler
 
 	static bool matchesRequest(const HttpRequest& request,
 							   const LocationConfig& config);
+	static bool parseOutput(const std::string& output, HttpResponse& response);
 	bool start(HttpRequest& request,
 			   LocationConfig& config,
 			   const std::string& host,
@@ -87,10 +86,12 @@ class CgiHandler
 	int stdout_pipe_[2];
 	std::vector<std::string> env_;
 	std::string input_buffer_;
+	std::size_t input_offset_;
 	std::string output_buffer_;
 	HttpResponse response_;
 	time_t start_time_;
 	time_t next_check_time_;
+	time_t last_progress_;
 	int child_status_;
 	bool child_exited_;
 	bool stdout_eof_;

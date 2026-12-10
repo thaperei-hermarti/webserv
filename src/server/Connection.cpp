@@ -12,13 +12,14 @@
 
 #include "server/Connection.hpp"
 
-#include "http/response/HttpResponse.hpp"
-#include "server/EventType.hpp"
-#include "server/ConnState.hpp"
-#include "server/Reactor.hpp"
+#include "cgi/CgiHandler.hpp"
 #include "config/ServerConfig.hpp"
+#include "http/request/HttpRequest.hpp"
+#include "http/response/HttpResponse.hpp"
 #include "http/response/ResponseBuilder.hpp"
-#include <cerrno>
+#include "server/ConnState.hpp"
+#include "server/EventType.hpp"
+#include "server/Reactor.hpp"
 #include <cstddef>
 #include <string>
 #include <unistd.h>
@@ -29,12 +30,13 @@ Connection::Connection(int fd,
 					   ServerConfig& config,
 					   Reactor& reactor,
 					   int listener_port)
-	: fd_(fd), state_(READING_HEADERS),
-	  request_parser_(config.getClientMaxBodySize()), current_response_(NULL),
-	  server_config_(config), reactor_(&reactor), cgi_handler_(NULL),
-	  last_activity_(time(NULL)), keep_alive_(false), cgi_pending_(false)
+	: fd_(fd), state_(READING_HEADERS), in_buffer_(), fed_(0), out_buffer_(),
+	  out_sent_(0), request_parser_(config.getClientMaxBodySize()),
+	  current_response_(NULL), server_config_(config), reactor_(&reactor),
+	  cgi_handler_(NULL), listener_port_(listener_port),
+	  last_activity_(time(NULL)), keep_alive_(false), cgi_pending_(false),
+	  cgi_suppress_body_(false)
 {
-	listener_port_ = listener_port;
 	if (listener_port_ < 0)
 	{
 		listener_port_ = config.ports_.empty() ? 80 : config.ports_[0];
@@ -54,15 +56,15 @@ Connection::~Connection()
 
 Connection::Connection(const Connection& other)
 	: fd_(other.fd_), state_(other.state_), in_buffer_(other.in_buffer_),
-	  out_buffer_(other.out_buffer_), request_parser_(other.request_parser_),
-	  current_response_((other.current_response_ != 0)
+	  fed_(other.fed_), out_buffer_(other.out_buffer_),
+	  out_sent_(other.out_sent_), request_parser_(other.request_parser_),
+	  current_response_(other.current_response_ != 0
 							? new HttpResponse(*other.current_response_)
 							: NULL),
 	  server_config_(other.server_config_), reactor_(other.reactor_),
-	  router_(other.router_), cgi_handler_(NULL),
-	  listener_port_(other.listener_port_),
+	  cgi_handler_(NULL), listener_port_(other.listener_port_),
 	  last_activity_(other.last_activity_), keep_alive_(other.keep_alive_),
-	  cgi_pending_(false)
+	  cgi_pending_(false), cgi_suppress_body_(false)
 {
 }
 
@@ -73,7 +75,9 @@ Connection& Connection::operator=(const Connection& other)
 		fd_ = other.fd_;
 		state_ = other.state_;
 		in_buffer_ = other.in_buffer_;
+		fed_ = other.fed_;
 		out_buffer_ = other.out_buffer_;
+		out_sent_ = other.out_sent_;
 		request_parser_ = other.request_parser_;
 		delete current_response_;
 		current_response_ = NULL;
@@ -82,13 +86,13 @@ Connection& Connection::operator=(const Connection& other)
 			current_response_ = new HttpResponse(*other.current_response_);
 		}
 		reactor_ = other.reactor_;
-		router_ = other.router_;
 		delete cgi_handler_;
 		cgi_handler_ = NULL;
 		listener_port_ = other.listener_port_;
 		last_activity_ = other.last_activity_;
 		keep_alive_ = other.keep_alive_;
 		cgi_pending_ = false;
+		cgi_suppress_body_ = false;
 	}
 	return *this;
 }
@@ -100,7 +104,12 @@ const std::string& Connection::getInBuffer() const
 
 const std::string& Connection::getOutBuffer() const
 {
-	return out_buffer_;
+	if (out_sent_ == 0)
+	{
+		return out_buffer_;
+	}
+	out_view_ = out_buffer_.substr(out_sent_);
+	return out_view_;
 }
 
 int Connection::getFd() const
@@ -135,7 +144,7 @@ void Connection::closeConnection()
 
 void Connection::handleReadEvent()
 {
-	static const std::size_t READ_CHUNK = 8192;
+	static const std::size_t READ_CHUNK = 65536;
 	char buffer[READ_CHUNK];
 	ssize_t bytes_read = 0;
 
@@ -144,21 +153,15 @@ void Connection::handleReadEvent()
 		return;
 	}
 	bytes_read = recv(fd_, buffer, READ_CHUNK, 0);
-	if (bytes_read == 0)
+	if (bytes_read <= 0)
 	{
 		closeConnection();
 		return;
 	}
-	if (bytes_read < 0)
-	{
-		if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
-		{
-			return;
-		}
-		closeConnection();
-		return;
-	}
-	in_buffer_.append(buffer, bytes_read);
+	in_buffer_.append(buffer, static_cast<std::size_t>(bytes_read));
+	request_parser_.feed(&in_buffer_[fed_],
+						 static_cast<std::size_t>(bytes_read));
+	fed_ += static_cast<std::size_t>(bytes_read);
 	last_activity_ = time(NULL);
 	if (!cgi_pending_)
 	{
@@ -174,42 +177,40 @@ void Connection::handleWriteEvent()
 	{
 		return;
 	}
-	if (out_buffer_.empty())
+	if (out_sent_ >= out_buffer_.size())
 	{
 		return;
 	}
-	bytes_sent = send(fd_, &out_buffer_[0], out_buffer_.size(), 0);
-	if (bytes_sent < 0)
-	{
-		if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
-		{
-			return;
-		}
-		closeConnection();
-		return;
-	}
-	if (bytes_sent == 0)
+	bytes_sent =
+		send(fd_, &out_buffer_[out_sent_], out_buffer_.size() - out_sent_, 0);
+	if (bytes_sent <= 0)
 	{
 		closeConnection();
 		return;
 	}
-	out_buffer_.erase(0, static_cast<std::string::size_type>(bytes_sent));
-	if (out_buffer_.empty())
+	out_sent_ += static_cast<std::size_t>(bytes_sent);
+	if (out_sent_ < out_buffer_.size())
 	{
-		reactor_->updateEvents(fd_, READ);
-		if (cgi_handler_ != NULL && !cgi_pending_)
+		if (out_sent_ > 4 * 1024 * 1024)
 		{
-			delete cgi_handler_;
-			cgi_handler_ = NULL;
+			out_buffer_.erase(0, out_sent_);
+			out_sent_ = 0;
 		}
-		if (!in_buffer_.empty() && !cgi_pending_)
+		return;
+	}
+	out_buffer_.clear();
+	out_sent_ = 0;
+	reactor_->updateEvents(fd_, READ);
+	if (!cgi_pending_)
+	{
+		delete cgi_handler_;
+		cgi_handler_ = NULL;
+		if (!in_buffer_.empty())
 		{
 			processRequest();
+			return;
 		}
-		else if (!cgi_pending_)
-		{
-			state_ = READING_HEADERS;
-		}
+		state_ = READING_HEADERS;
 	}
 }
 
@@ -241,7 +242,7 @@ bool Connection::isTimedOut(time_t now) const
 
 bool Connection::wantsWrite() const
 {
-	return !out_buffer_.empty();
+	return out_sent_ < out_buffer_.size();
 }
 
 void Connection::queueOutput(const std::string& out_buffer)
@@ -249,6 +250,10 @@ void Connection::queueOutput(const std::string& out_buffer)
 	if (out_buffer.empty())
 	{
 		return;
+	}
+	if (out_buffer_.empty())
+	{
+		out_sent_ = 0;
 	}
 	out_buffer_ += out_buffer;
 	if (fd_ >= 0)
@@ -264,8 +269,8 @@ void Connection::processRequest()
 		return;
 	}
 
-	request_parser_.reset();
-	request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+	const bool HEAD_REQUEST =
+		request_parser_.getRequest().getMethod() == "HEAD";
 
 	if (request_parser_.isError())
 	{
@@ -273,9 +278,11 @@ void Connection::processRequest()
 		HttpResponse* response = new HttpResponse();
 		response->setStatus(
 			STATUS, STATUS == 413 ? "Payload Too Large" : "Bad Request");
+		response->setSuppressBody(HEAD_REQUEST);
 		delete current_response_;
 		current_response_ = response;
 		in_buffer_.clear();
+		fed_ = 0;
 		request_parser_.reset();
 		sendResponse(*current_response_);
 		return;
@@ -294,12 +301,19 @@ void Connection::processRequest()
 	{
 		delete current_response_;
 		current_response_ = NULL;
+		cgi_suppress_body_ = HEAD_REQUEST;
 		cgi_handler_ = new CgiHandler(reactor_, this);
 		if (cgi_handler_->start(
 				request, *location, request.getHeader("host"), listener_port_))
 		{
 			in_buffer_.erase(0, CONSUMED);
 			request_parser_.reset();
+			fed_ = 0;
+			if (!in_buffer_.empty())
+			{
+				request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+				fed_ = in_buffer_.size();
+			}
 			cgi_pending_ = true;
 			state_ = RUNNING_CGI;
 			return;
@@ -309,18 +323,32 @@ void Connection::processRequest()
 		cgi_handler_ = NULL;
 		current_response_ = new HttpResponse(
 			ResponseBuilder::buildErrorResponse(STATUS, server_config_));
+		current_response_->setSuppressBody(HEAD_REQUEST);
 		in_buffer_.erase(0, CONSUMED);
 		request_parser_.reset();
+		fed_ = 0;
+		if (!in_buffer_.empty())
+		{
+			request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+			fed_ = in_buffer_.size();
+		}
 		sendResponse(*current_response_);
 		return;
 	}
 
 	HttpResponse* response =
 		new HttpResponse(Router::route(request, server_config_));
+	response->setSuppressBody(HEAD_REQUEST);
 	delete current_response_;
 	current_response_ = response;
 	in_buffer_.erase(0, CONSUMED);
 	request_parser_.reset();
+	fed_ = 0;
+	if (!in_buffer_.empty())
+	{
+		request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+		fed_ = in_buffer_.size();
+	}
 	sendResponse(*current_response_);
 }
 
@@ -346,11 +374,21 @@ void Connection::onCgiComplete(CgiHandler* handler,
 		const int STATUS = handler->getResponse().getStatusCode();
 		current_response_ = new HttpResponse(
 			ResponseBuilder::buildErrorResponse(STATUS, server_config_));
-		sendResponse(*current_response_);
 	}
 	else
 	{
-		state_ = WRITING_RESPONSE;
-		queueOutput(output);
+		HttpResponse parsed;
+		if (CgiHandler::parseOutput(output, parsed))
+		{
+			current_response_ = new HttpResponse(parsed);
+		}
+		else
+		{
+			current_response_ = new HttpResponse(
+				ResponseBuilder::buildErrorResponse(502, server_config_));
+		}
 	}
+	current_response_->setSuppressBody(cgi_suppress_body_);
+	state_ = WRITING_RESPONSE;
+	sendResponse(*current_response_);
 }
