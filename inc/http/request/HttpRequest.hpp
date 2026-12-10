@@ -37,6 +37,7 @@ class HttpRequest
 	void setVersion(const std::string& version);
 	void setHeader(const std::string& name, const std::string& value);
 	void setBody(const std::string& body);
+	void releaseBody();
 	void setChunked(bool is_chunked);
 
   private:
