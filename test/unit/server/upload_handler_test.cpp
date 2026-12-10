@@ -84,6 +84,23 @@ TEST_F(UploadHandlerTest, StoresUploadedBody)
 	EXPECT_EQ("hello upload", readFile(store_ + "/note.txt"));
 }
 
+// Scenario: a POST targets the upload location itself.
+//   Given : location "/post_body/" storing into a writable directory
+//   When  : POST "/post_body" carries a body
+//   Then  : the body is stored under the location name
+TEST_F(UploadHandlerTest, StoresUploadedBodyAtLocationRoot)
+{
+	LocationConfig config = config_;
+	config.path_ = "/post_body/";
+	UploadHandler handler;
+	HttpRequest request = postRequest("/post_body", "hello body");
+
+	HttpResponse response = handler.handle(request, config);
+
+	EXPECT_EQ(201, response.getStatusCode());
+	EXPECT_EQ("hello body", readFile(store_ + "/post_body"));
+}
+
 // Scenario: the uploaded body contains bytes that are not printable.
 //   Given : location "/upload" storing into a writable directory
 //   When  : POST "/upload/data.bin" carries binary content
@@ -142,16 +159,16 @@ TEST_F(UploadHandlerTest, RejectsNestedName)
 // Scenario: the request does not supply a filename at all.
 //   Given : location "/upload" storing into a writable directory
 //   When  : POST targets the location root, with and without a slash
-//   Then  : both requests are rejected as bad input
-TEST_F(UploadHandlerTest, RejectsMissingFilename)
+//   Then  : the body is stored under the location name
+TEST_F(UploadHandlerTest, StoresLocationRootUpload)
 {
 	UploadHandler handler;
 	HttpRequest with_slash = postRequest("/upload/", "payload");
 	HttpRequest without_slash = postRequest("/upload", "payload");
 
-	EXPECT_EQ(400, handler.handle(with_slash, config_).getStatusCode());
-	EXPECT_EQ(400, handler.handle(without_slash, config_).getStatusCode());
-	EXPECT_TRUE(std::filesystem::is_empty(store_));
+	EXPECT_EQ(201, handler.handle(with_slash, config_).getStatusCode());
+	EXPECT_EQ(201, handler.handle(without_slash, config_).getStatusCode());
+	EXPECT_EQ("payload", readFile(store_ + "/upload"));
 }
 
 // Scenario: the filename hides a traversal behind percent encoding.

@@ -29,10 +29,34 @@
 
 namespace
 {
+const time_t CGI_TIMEOUT_SECONDS = 30;
+
 std::string uriPath(const std::string& uri)
 {
 	const std::size_t QUERY = uri.find('?');
 	return QUERY == std::string::npos ? uri : uri.substr(0, QUERY);
+}
+
+std::string lowerCopy(const std::string& value)
+{
+	std::string lower(value);
+	for (std::size_t i = 0; i < lower.size(); ++i)
+	{
+		lower[i] = static_cast<char>(
+			std::tolower(static_cast<unsigned char>(lower[i])));
+	}
+	return lower;
+}
+
+std::string trimValue(const std::string& value)
+{
+	const std::size_t FIRST = value.find_first_not_of(" \t");
+	if (FIRST == std::string::npos)
+	{
+		return "";
+	}
+	const std::size_t LAST = value.find_last_not_of(" \t");
+	return value.substr(FIRST, LAST - FIRST + 1);
 }
 
 bool validPort(const std::string& port)
@@ -180,19 +204,21 @@ class CgiPipeEventHandler : public IEventHandler
 };
 
 CgiHandler::CgiHandler()
-	: pid_(-1), start_time_(0), next_check_time_(0), child_status_(0),
-	  child_exited_(false), stdout_eof_(false), is_done_(false),
-	  timed_out_(false), gateway_error_(false), reactor_(NULL), sink_(NULL),
-	  input_handler_(NULL), output_handler_(NULL)
+	: pid_(-1), input_offset_(0), start_time_(0), next_check_time_(0),
+	  last_progress_(0), child_status_(0), child_exited_(false),
+	  stdout_eof_(false), is_done_(false), timed_out_(false),
+	  gateway_error_(false), reactor_(NULL), sink_(NULL), input_handler_(NULL),
+	  output_handler_(NULL)
 {
 	stdin_pipe_[0] = stdin_pipe_[1] = -1;
 	stdout_pipe_[0] = stdout_pipe_[1] = -1;
 }
 
 CgiHandler::CgiHandler(Reactor* reactor, ICgiResponseSink* sink)
-	: pid_(-1), start_time_(0), next_check_time_(0), child_status_(0),
-	  child_exited_(false), stdout_eof_(false), is_done_(false),
-	  timed_out_(false), gateway_error_(false), reactor_(reactor), sink_(sink),
+	: pid_(-1), input_offset_(0), start_time_(0), next_check_time_(0),
+	  last_progress_(0), child_status_(0), child_exited_(false),
+	  stdout_eof_(false), is_done_(false), timed_out_(false),
+	  gateway_error_(false), reactor_(reactor), sink_(sink),
 	  input_handler_(NULL), output_handler_(NULL)
 {
 	stdin_pipe_[0] = stdin_pipe_[1] = -1;
@@ -222,6 +248,64 @@ bool CgiHandler::matchesRequest(const HttpRequest& request,
 		request.getUri(), config, script_uri, path_info, interpreter);
 }
 
+bool CgiHandler::parseOutput(const std::string& output, HttpResponse& response)
+{
+	const std::size_t HEADERS_END = output.find("\r\n\r\n");
+	if (HEADERS_END == std::string::npos)
+	{
+		return false;
+	}
+	const std::string HEADERS = output.substr(0, HEADERS_END);
+	const std::string BODY = output.substr(HEADERS_END + 4);
+	int status = 200;
+	std::string reason = "OK";
+	std::size_t start = 0;
+	while (start <= HEADERS.size())
+	{
+		const std::size_t END = HEADERS.find("\r\n", start);
+		const std::string LINE = HEADERS.substr(
+			start, END == std::string::npos ? std::string::npos : END - start);
+		if (!LINE.empty())
+		{
+			const std::size_t COLON = LINE.find(':');
+			if (COLON == std::string::npos)
+			{
+				return false;
+			}
+			const std::string NAME = trimValue(LINE.substr(0, COLON));
+			const std::string VALUE = trimValue(LINE.substr(COLON + 1));
+			if (NAME.empty())
+			{
+				return false;
+			}
+			const std::string LOWER = lowerCopy(NAME);
+			if (LOWER == "status")
+			{
+				std::istringstream input(VALUE);
+				if (!(input >> status) || status < 100 || status > 599)
+				{
+					return false;
+				}
+				std::string text;
+				std::getline(input, text);
+				reason = trimValue(text);
+			}
+			else if (LOWER != "content-length")
+			{
+				response.setHeader(NAME, VALUE);
+			}
+		}
+		if (END == std::string::npos)
+		{
+			break;
+		}
+		start = END + 2;
+	}
+	response.setStatus(status, reason);
+	response.setBody(BODY);
+	return true;
+}
+
 bool CgiHandler::start(HttpRequest& request,
 					   LocationConfig& config,
 					   const std::string& host,
@@ -233,7 +317,9 @@ bool CgiHandler::start(HttpRequest& request,
 		return false;
 	}
 	input_buffer_ = request.getBody();
+	input_offset_ = 0;
 	output_buffer_.clear();
+	last_progress_ = time(NULL);
 	response_ = HttpResponse();
 	gateway_error_ = false;
 	return execute(request, config, host, listener_port);
@@ -381,34 +467,22 @@ bool CgiHandler::execute(HttpRequest& request,
 
 void CgiHandler::readChildOutput()
 {
-	char buffer[4096];
-	ssize_t bytes_read = read(stdout_pipe_[0], buffer, sizeof(buffer));
-	if (bytes_read > 0)
+	char buffer[65536];
+	const ssize_t BYTES_READ = read(stdout_pipe_[0], buffer, sizeof(buffer));
+	if (BYTES_READ > 0)
 	{
-		output_buffer_.append(buffer, static_cast<std::size_t>(bytes_read));
+		output_buffer_.append(buffer, static_cast<std::size_t>(BYTES_READ));
+		last_progress_ = time(NULL);
 		return;
 	}
-	if (bytes_read < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-	{
-		return;
-	}
-	if (bytes_read < 0 && errno == EINTR)
-	{
-		return;
-	}
-	if (bytes_read < 0)
+	if (BYTES_READ < 0)
 	{
 		gateway_error_ = true;
 	}
 	stdout_eof_ = true;
 	closeOutput();
 	checkChild();
-	for (int attempt = 0; !child_exited_ && attempt < 10; ++attempt)
-	{
-		usleep(1000);
-		checkChild();
-	}
-	next_check_time_ = time(NULL);
+	next_check_time_ = time(NULL) + 1;
 	if (child_exited_)
 	{
 		finish();
@@ -417,34 +491,39 @@ void CgiHandler::readChildOutput()
 
 void CgiHandler::writeChildInput()
 {
-	if (input_buffer_.empty())
+	if (input_offset_ >= input_buffer_.size())
 	{
 		closeInput();
 		return;
 	}
-	ssize_t bytes_written =
-		write(stdin_pipe_[1], input_buffer_.data(), input_buffer_.size());
-	if (bytes_written > 0)
+	const ssize_t BYTES_WRITTEN = write(stdin_pipe_[1],
+										input_buffer_.data() + input_offset_,
+										input_buffer_.size() - input_offset_);
+	if (BYTES_WRITTEN <= 0)
 	{
-		input_buffer_.erase(0, static_cast<std::size_t>(bytes_written));
-		if (input_buffer_.empty())
-		{
-			closeInput();
-		}
+		closeInput();
 		return;
 	}
-	if (bytes_written < 0 &&
-		(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+	last_progress_ = time(NULL);
+	input_offset_ += static_cast<std::size_t>(BYTES_WRITTEN);
+	if (input_offset_ == input_buffer_.size())
 	{
+		input_buffer_.clear();
+		input_offset_ = 0;
+		closeInput();
 		return;
 	}
-	closeInput();
+	if (input_offset_ > 4 * 1024 * 1024)
+	{
+		input_buffer_.erase(0, input_offset_);
+		input_offset_ = 0;
+	}
 }
 
 bool CgiHandler::isTimedOut(time_t now) const
 {
-	return !is_done_ &&
-		   (now >= next_check_time_ || now - start_time_ >= TIMEOUT_CGI);
+	return !is_done_ && (now >= next_check_time_ ||
+						 now - last_progress_ >= CGI_TIMEOUT_SECONDS);
 }
 
 void CgiHandler::handleTimeout()
@@ -456,7 +535,7 @@ void CgiHandler::handleTimeout()
 	const time_t NOW = time(NULL);
 	next_check_time_ = NOW + 1;
 	checkChild();
-	if (NOW - start_time_ >= TIMEOUT_CGI)
+	if (NOW - last_progress_ >= CGI_TIMEOUT_SECONDS)
 	{
 		timed_out_ = true;
 		if (pid_ > 0)
@@ -578,19 +657,14 @@ void CgiHandler::buildEnv(HttpRequest& request,
 	std::string server_name;
 	std::string server_port;
 	parseHost(host, listener_port, "localhost", server_name, server_port);
-	const std::string TRANSLATED_PATH =
-		path_info.empty()
-			? ""
-			: StaticFileHandler::resolvePath(config.path_ + path_info, config);
-
 	env_.push_back("REQUEST_METHOD=" + request.getMethod());
 	env_.push_back("QUERY_STRING=" + QUERY_STRING);
 	env_.push_back("SERVER_PROTOCOL=" + request.getVersion());
 	env_.push_back("SERVER_SOFTWARE=webserv/1.0");
 	env_.push_back("GATEWAY_INTERFACE=CGI/1.1");
-	env_.push_back("PATH_INFO=" + path_info);
-	env_.push_back("PATH_TRANSLATED=" + TRANSLATED_PATH);
-	env_.push_back("SCRIPT_NAME=" + script_uri);
+	env_.push_back("PATH_INFO=" + uriPath(uri));
+	env_.push_back("PATH_TRANSLATED=" + SCRIPT_FILENAME);
+	env_.push_back("SCRIPT_NAME=");
 	env_.push_back("SCRIPT_FILENAME=" + SCRIPT_FILENAME);
 	env_.push_back("SERVER_NAME=" + server_name);
 	env_.push_back("SERVER_PORT=" + server_port);

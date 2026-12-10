@@ -13,6 +13,7 @@
 #ifndef WEBSERV_SERVER_CONNECTION_HPP
 #define WEBSERV_SERVER_CONNECTION_HPP
 
+#include <cstddef>
 #include <ctime>
 #include <string>
 
@@ -59,17 +60,20 @@ class Connection : public IEventHandler, public ICgiResponseSink
 	int fd_;
 	ConnState state_;
 	std::string in_buffer_;
+	std::size_t fed_;
 	std::string out_buffer_;
+	std::size_t out_sent_;
+	mutable std::string out_view_;
 	HttpRequestParser request_parser_;
 	HttpResponse* current_response_;
 	ServerConfig& server_config_;
 	Reactor* reactor_;
-	Router router_;
 	CgiHandler* cgi_handler_;
 	int listener_port_;
 	time_t last_activity_;
 	bool keep_alive_;
 	bool cgi_pending_;
+	bool cgi_suppress_body_;
 };
 
 #endif
