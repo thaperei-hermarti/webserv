@@ -198,13 +198,15 @@ void Connection::handleWriteEvent()
 		}
 		return;
 	}
-	out_buffer_.clear();
 	out_sent_ = 0;
+	std::string().swap(out_buffer_);
 	reactor_->updateEvents(fd_, READ);
 	if (!cgi_pending_)
 	{
 		delete cgi_handler_;
 		cgi_handler_ = NULL;
+		delete current_response_;
+		current_response_ = NULL;
 		if (!in_buffer_.empty())
 		{
 			processRequest();
@@ -281,7 +283,7 @@ void Connection::processRequest()
 		response->setSuppressBody(HEAD_REQUEST);
 		delete current_response_;
 		current_response_ = response;
-		in_buffer_.clear();
+		std::string().swap(in_buffer_);
 		fed_ = 0;
 		request_parser_.reset();
 		sendResponse(*current_response_);
@@ -309,6 +311,10 @@ void Connection::processRequest()
 			in_buffer_.erase(0, CONSUMED);
 			request_parser_.reset();
 			fed_ = 0;
+			if (in_buffer_.empty())
+			{
+				std::string().swap(in_buffer_);
+			}
 			if (!in_buffer_.empty())
 			{
 				request_parser_.feed(&in_buffer_[0], in_buffer_.size());
@@ -327,6 +333,10 @@ void Connection::processRequest()
 		in_buffer_.erase(0, CONSUMED);
 		request_parser_.reset();
 		fed_ = 0;
+		if (in_buffer_.empty())
+		{
+			std::string().swap(in_buffer_);
+		}
 		if (!in_buffer_.empty())
 		{
 			request_parser_.feed(&in_buffer_[0], in_buffer_.size());
@@ -344,6 +354,10 @@ void Connection::processRequest()
 	in_buffer_.erase(0, CONSUMED);
 	request_parser_.reset();
 	fed_ = 0;
+	if (in_buffer_.empty())
+	{
+		std::string().swap(in_buffer_);
+	}
 	if (!in_buffer_.empty())
 	{
 		request_parser_.feed(&in_buffer_[0], in_buffer_.size());
