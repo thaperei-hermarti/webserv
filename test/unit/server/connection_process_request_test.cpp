@@ -247,6 +247,28 @@ TEST_F(ConnectionProcessRequestTest, PipelinedRequestLeavesTheRemainderBuffered)
 	EXPECT_TRUE(connection().wantsWrite());
 }
 
+// Scenario: a request body arrives across several reads.
+//   Given : a POST with a 20000 byte body split into three writes
+//   When  : each write triggers one read event
+//   Then  : the request completes only after the last chunk
+TEST_F(ConnectionProcessRequestTest, BodySpreadAcrossReadsCompletesOnce)
+{
+	const std::string HEAD = "POST /submit HTTP/1.1\r\nHost: localhost\r\n"
+							 "Content-Length: 20000\r\n\r\n";
+	const std::string BODY(20000, 'a');
+
+	deliver(HEAD + BODY.substr(0, 7000));
+	EXPECT_EQ(nullptr, connection().getCurrentResponse());
+	deliver(BODY.substr(7000, 7000));
+	EXPECT_EQ(nullptr, connection().getCurrentResponse());
+	deliver(BODY.substr(14000));
+
+	const HttpResponse* response = connection().getCurrentResponse();
+	ASSERT_NE(nullptr, response);
+	EXPECT_EQ(302, response->getStatusCode());
+	EXPECT_TRUE(connection().getInBuffer().empty());
+}
+
 TEST_F(ConnectionProcessRequestTest,
 	   BufferedPipelinedRequestIsProcessedOnTheNextRead)
 {
@@ -257,6 +279,23 @@ TEST_F(ConnectionProcessRequestTest,
 	ASSERT_NE(nullptr, response);
 	EXPECT_EQ(200, response->getStatusCode());
 	EXPECT_EQ(std::string(kThirdGet), connection().getInBuffer());
+}
+
+// Scenario: a HEAD request must not receive a body.
+//   Given : a valid HEAD request
+//   When  : the read event processes it
+//   Then  : the headers describe the body and nothing follows the blank line
+TEST_F(ConnectionProcessRequestTest, HeadResponseCarriesNoBody)
+{
+	deliver("HEAD / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+	const HttpResponse* response = connection().getCurrentResponse();
+	ASSERT_NE(nullptr, response);
+	EXPECT_EQ(405, response->getStatusCode());
+	const std::string SERIALIZED = connection().getOutBuffer();
+	EXPECT_NE(std::string::npos, SERIALIZED.find("\r\nContent-Length: "));
+	EXPECT_EQ(std::string::npos, SERIALIZED.find("Content-Length: 0\r\n"));
+	EXPECT_EQ(SERIALIZED.size(), SERIALIZED.find("\r\n\r\n") + 4);
 }
 
 // Scenario: two responses are produced on separate read events.

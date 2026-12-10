@@ -85,6 +85,13 @@ HttpResponse Router::route(HttpRequest& request, ServerConfig& config)
 	{
 		return ResponseBuilder::buildErrorResponse(404, config);
 	}
+	const std::size_t BODY_LIMIT = location->client_max_body_size_set_
+									   ? location->client_max_body_size_
+									   : config.getClientMaxBodySize();
+	if (request.getBody().size() > BODY_LIMIT)
+	{
+		return ResponseBuilder::buildErrorResponse(413, config);
+	}
 
 	HttpResponse response = dispatchToHandler(*location, request);
 	if (response.getStatusCode() < 400)
