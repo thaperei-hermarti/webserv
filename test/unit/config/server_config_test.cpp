@@ -111,16 +111,31 @@ TEST(ServerConfigTest, TrailingSlashPrefixMatchesDescendants)
 	EXPECT_EQ("/assets/css/", matched->path_);
 }
 
-// Scenario: a trailing-slash location does not match its parent path.
+// Scenario: a trailing-slash location also matches the bare directory path.
 //   Given : one location "/assets/"
 //   When  : "/assets" is matched
-//   Then  : the location does not match
-TEST(ServerConfigTest, TrailingSlashPrefixDoesNotMatchParent)
+//   Then  : the location matches so the handler can redirect to the slash form
+TEST(ServerConfigTest, TrailingSlashPrefixMatchesParent)
 {
 	ServerConfig server;
 	server.locations_.push_back(locationWithPath("/assets/"));
 
-	EXPECT_EQ(nullptr, server.matchLocation("/assets"));
+	LocationConfig* matched = server.matchLocation("/assets");
+
+	ASSERT_NE(nullptr, matched);
+	EXPECT_EQ("/assets/", matched->path_);
+}
+
+// Scenario: a trailing-slash location still respects the path boundary.
+//   Given : one location "/assets/"
+//   When  : "/assetsfoo" is matched
+//   Then  : the location does not match
+TEST(ServerConfigTest, TrailingSlashPrefixDoesNotMatchSiblingName)
+{
+	ServerConfig server;
+	server.locations_.push_back(locationWithPath("/assets/"));
+
+	EXPECT_EQ(nullptr, server.matchLocation("/assetsfoo"));
 }
 
 // Scenario: the request URI carries a query string.

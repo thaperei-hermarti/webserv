@@ -14,7 +14,8 @@
 
 LocationConfig::LocationConfig()
 	: autoindex_(false), index_file_(1, "index.html"),
-	  client_max_body_size_(1024 * 1024), upload_enabled_(false)
+	  client_max_body_size_(1024 * 1024), client_max_body_size_set_(false),
+	  upload_enabled_(false)
 {
 	allowed_methods_.push_back("GET");
 	allowed_methods_.push_back("POST");
@@ -26,6 +27,7 @@ LocationConfig::LocationConfig(const LocationConfig& other)
 	  redirect_(other.redirect_), root_(other.root_),
 	  autoindex_(other.autoindex_), index_file_(other.index_file_),
 	  client_max_body_size_(other.client_max_body_size_),
+	  client_max_body_size_set_(other.client_max_body_size_set_),
 	  error_pages_(other.error_pages_), upload_enabled_(other.upload_enabled_),
 	  upload_store_(other.upload_store_), cgi_extensions_(other.cgi_extensions_)
 {
@@ -42,6 +44,7 @@ LocationConfig& LocationConfig::operator=(const LocationConfig& other)
 		autoindex_ = other.autoindex_;
 		index_file_ = other.index_file_;
 		client_max_body_size_ = other.client_max_body_size_;
+		client_max_body_size_set_ = other.client_max_body_size_set_;
 		error_pages_ = other.error_pages_;
 		upload_enabled_ = other.upload_enabled_;
 		upload_store_ = other.upload_store_;
