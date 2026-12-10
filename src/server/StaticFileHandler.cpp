@@ -186,14 +186,21 @@ std::string StaticFileHandler::resolvePath(const std::string& uri,
 										   const LocationConfig& config)
 {
 	const std::string path = pathWithoutQuery(uri);
-	if (path.empty() || config.path_.empty() || config.root_.empty() ||
-		path.compare(0, config.path_.size(), config.path_) != 0)
+	if (path.empty() || config.path_.empty() || config.root_.empty())
 	{
 		return "";
 	}
-	const std::string suffix = path.substr(config.path_.size());
-	if (!suffix.empty() && suffix[0] != '/' &&
-		config.path_[config.path_.size() - 1] != '/')
+	std::string base = config.path_;
+	if (base.size() > 1 && base[base.size() - 1] == '/')
+	{
+		base.erase(base.size() - 1);
+	}
+	if (path.size() < base.size() || path.compare(0, base.size(), base) != 0)
+	{
+		return "";
+	}
+	if (path.size() > base.size() && base[base.size() - 1] != '/' &&
+		path[base.size()] != '/')
 	{
 		return "";
 	}
@@ -201,7 +208,7 @@ std::string StaticFileHandler::resolvePath(const std::string& uri,
 	{
 		return "";
 	}
-	return joinPath(config.root_, suffix);
+	return joinPath(config.root_, path.substr(base.size()));
 }
 
 StaticFileHandler::StaticFileHandler()
@@ -258,7 +265,7 @@ HttpResponse StaticFileHandler::handle(HttpRequest& request,
 		{
 			return listDirectory(path, uri);
 		}
-		return statusResponse(403, "Forbidden");
+		return statusResponse(404, "Not Found");
 	}
 	if (type == -1)
 	{

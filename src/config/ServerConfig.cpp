@@ -24,13 +24,19 @@ static std::string pathWithoutQuery(const std::string& uri)
 
 static bool locationMatches(const std::string& path, const std::string& prefix)
 {
-	if (prefix.empty() || path.size() < prefix.size() ||
-		path.compare(0, prefix.size(), prefix) != 0)
+	if (prefix.empty() || path.empty())
 	{
 		return false;
 	}
-	return path.size() == prefix.size() || prefix[prefix.size() - 1] == '/' ||
-		   path[prefix.size()] == '/';
+	if (path.size() >= prefix.size() &&
+		path.compare(0, prefix.size(), prefix) == 0)
+	{
+		return path.size() == prefix.size() ||
+			   prefix[prefix.size() - 1] == '/' || path[prefix.size()] == '/';
+	}
+	return prefix[prefix.size() - 1] == '/' &&
+		   path.size() + 1 == prefix.size() &&
+		   prefix.compare(0, path.size(), path) == 0;
 }
 
 ServerConfig::ServerConfig()
