@@ -17,6 +17,7 @@
 #include <string>
 
 #include "cgi/CgiHandler.hpp"
+#include "cgi/ICgiResponseSink.hpp"
 #include "parser/request/HttpRequestParser.hpp"
 #include "server/ConnState.hpp"
 #include "server/IEventHandler.hpp"

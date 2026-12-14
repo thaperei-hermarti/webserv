@@ -41,4 +41,6 @@ SRC_FILES = \
 	server/SessionManager.cpp \
 	cgi/CgiHandler.cpp \
 	cgi/CgiRegistry.cpp \
+	cgi/CgiPipeEventHandler.cpp \
+	cgi/ICgiResponseSink.cpp \
 	logger/Logger.cpp
