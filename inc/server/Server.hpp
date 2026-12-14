@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Server.hpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
+/*   By: thaperei <thaperei@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:18:24 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:18:25 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/14 07:26:59 by thaperei         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -15,7 +15,6 @@
 
 #include <vector>
 
-#include "cgi/CgiRegistry.hpp"
 #include "config/ServerConfig.hpp"
 #include "server/Reactor.hpp"
 #include "server/SessionManager.hpp"
@@ -37,7 +36,6 @@ class Server
 	Reactor reactor_;
 	std::vector<Acceptor*> acceptors_;
 	std::vector<ServerConfig> configs_;
-	CgiRegistry cgi_registry_;
 	SessionManager session_manager_;
 };
 

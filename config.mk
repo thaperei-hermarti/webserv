@@ -39,5 +39,4 @@ SRC_FILES = \
 	server/Cookie.cpp \
 	server/Session.cpp \
 	server/SessionManager.cpp \
-	cgi/CgiHandler.cpp \
-	cgi/CgiRegistry.cpp
+	cgi/CgiHandler.cpp

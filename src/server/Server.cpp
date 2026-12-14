@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   Server.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
+/*   By: thaperei <thaperei@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:22:58 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:22:58 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/14 07:28:05 by thaperei         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -30,8 +30,7 @@ Server::~Server()
 
 Server::Server(const Server& other)
 	: reactor_(other.reactor_), acceptors_(other.acceptors_),
-	  configs_(other.configs_), cgi_registry_(other.cgi_registry_),
-	  session_manager_(other.session_manager_)
+	  configs_(other.configs_), session_manager_(other.session_manager_)
 {
 }
 
@@ -42,7 +41,6 @@ Server& Server::operator=(const Server& other)
 		reactor_ = other.reactor_;
 		acceptors_ = other.acceptors_;
 		configs_ = other.configs_;
-		cgi_registry_ = other.cgi_registry_;
 		session_manager_ = other.session_manager_;
 	}
 	return *this;
