@@ -11,7 +11,6 @@
 /* ************************************************************************** */
 
 #include <fstream>
-#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -19,6 +18,7 @@
 
 #include "config/ServerConfig.hpp"
 #include "lexer/Lexer.hpp"
+#include "logger/Logger.hpp"
 #include "parser/config/ConfigParser.hpp"
 #include "server/Server.hpp"
 
@@ -39,14 +39,14 @@ int main(int argc, char* argv[])
 {
 	if (argc != 2)
 	{
-		std::cerr << "usage: ./webserv <config file>" << '\n';
+		Logger::error("usage: ./webserv <config file>");
 		return 1;
 	}
 
 	std::string contents;
 	if (!readConfigFile(argv[1], contents))
 	{
-		std::cerr << "webserv: cannot read " << argv[1] << '\n';
+		Logger::error(std::string("cannot read ") + argv[1]);
 		return 1;
 	}
 
@@ -65,7 +65,7 @@ int main(int argc, char* argv[])
 	}
 	catch (const std::exception& error)
 	{
-		std::cerr << "webserv: " << error.what() << '\n';
+		Logger::error(error.what());
 		return 1;
 	}
 	return 0;
