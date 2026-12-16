@@ -12,8 +12,46 @@
 
 #include "logger/Logger.hpp"
 
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <unistd.h>
+
+static int minimumLevel()
+{
+	static int cached = -1;
+	if (cached != -1)
+	{
+		return cached;
+	}
+	cached = Logger::INFO;
+	const char* value = std::getenv("WEBSERV_LOG_LEVEL");
+	if (value == NULL)
+	{
+		return cached;
+	}
+	if (std::strcmp(value, "DEBUG") == 0)
+	{
+		cached = Logger::DEBUG;
+	}
+	else if (std::strcmp(value, "INFO") == 0)
+	{
+		cached = Logger::INFO;
+	}
+	else if (std::strcmp(value, "WARNING") == 0)
+	{
+		cached = Logger::WARNING;
+	}
+	else if (std::strcmp(value, "ERROR") == 0)
+	{
+		cached = Logger::ERROR;
+	}
+	else if (std::strcmp(value, "OFF") == 0)
+	{
+		cached = Logger::ERROR + 1;
+	}
+	return cached;
+}
 
 static const char* getLevelName(Logger::Level level)
 {
@@ -49,6 +87,10 @@ static const char* getLevelColor(Logger::Level level)
 
 void Logger::log(Level level, const std::string& message)
 {
+	if (static_cast<int>(level) < minimumLevel())
+	{
+		return;
+	}
 	const bool USE_COLOR = isatty(STDERR_FILENO) != 0;
 	if (USE_COLOR)
 	{
