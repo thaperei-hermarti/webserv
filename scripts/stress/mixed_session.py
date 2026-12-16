@@ -82,6 +82,44 @@ def main():
             report("deleted file gone", gone.startswith(b"HTTP/1.1 404"), gone.split(b"\r\n", 1)[0].decode())
         )
 
+        cgi_get = request(
+            port,
+            b"GET /cgi-bin/request_info.sh?probe=valgrind HTTP/1.1\r\n"
+            b"Host: localhost\r\nConnection: close\r\n\r\n",
+        )
+        results.append(
+            report(
+                "cgi get",
+                cgi_get.startswith(b"HTTP/1.1 200")
+                and b"Method: GET" in cgi_get
+                and b"Query: probe=valgrind" in cgi_get,
+                cgi_get.split(b"\r\n", 1)[0].decode(),
+            )
+        )
+
+        cgi_body = b"cgi probe body"
+        cgi_post = request(
+            port,
+            b"POST /cgi-bin/echo.sh HTTP/1.1\r\nHost: localhost\r\n"
+            b"Content-Length: " + str(len(cgi_body)).encode()
+            + b"\r\nConnection: close\r\n\r\n" + cgi_body,
+        )
+        results.append(
+            report(
+                "cgi post",
+                cgi_post.startswith(b"HTTP/1.1 200") and cgi_body in cgi_post,
+                cgi_post.split(b"\r\n", 1)[0].decode(),
+            )
+        )
+
+        cgi_missing = request(
+            port,
+            b"GET /cgi-bin/missing.sh HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        results.append(
+            report("cgi missing script", cgi_missing.startswith(b"HTTP/1.1 502"), cgi_missing.split(b"\r\n", 1)[0].decode())
+        )
+
         pipelined = request(
             port,
             b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
