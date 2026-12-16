@@ -13,6 +13,7 @@
 #ifndef WEBSERV_HTTP_REQUEST_HTTPREQUEST_HPP
 #define WEBSERV_HTTP_REQUEST_HTTPREQUEST_HPP
 
+#include <cstddef>
 #include <map>
 #include <string>
 
@@ -37,6 +38,7 @@ class HttpRequest
 	void setVersion(const std::string& version);
 	void setHeader(const std::string& name, const std::string& value);
 	void setBody(const std::string& body);
+	void appendBody(const char* data, std::size_t len);
 	void releaseBody();
 	void setChunked(bool is_chunked);
 
