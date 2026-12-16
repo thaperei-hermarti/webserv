@@ -122,6 +122,13 @@ ALLOWED_CHAR = ? any character except whitespaces, ';', '{', '}' ?;
 - Comments (#) are ignores by lexer
 - Path segments equal to ".." are not allowed anywhere in a PATH (directory traversal prevention)
 
+### CGI behavior
+
+- A matching `cgi_pass` extension dispatches the request to its configured interpreter after the location's method and `return` rules.
+- The script path is resolved from the location root; the request path is passed in `PATH_INFO` and the query string separately.
+- The interpreter reads the request body on stdin and writes CGI headers on stdout, terminated by an empty line. An optional `Status: <code> <reason>` header sets the HTTP status, otherwise the response is 200 OK. The server drops the CGI `Content-Length`, frames the body itself and forwards the remaining headers.
+- Execution failures, empty output and malformed CGI headers use 502 Bad Gateway; execution timeouts use 504 Gateway Timeout.
+
 ### Cardinality and politics of duplicates by directive
 
 | Directive                | Allowed Cardinality                       | If violated                                         |

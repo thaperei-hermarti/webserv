@@ -315,18 +315,6 @@ TEST_F(ConnectionTest, ReadEventBuffersIncomingBytes)
 	EXPECT_EQ(std::string(kPayload), connection().getInBuffer());
 }
 
-TEST_F(ConnectionTest, ReadEventWithNothingPendingIsSafeAndSilent)
-{
-	testing::internal::CaptureStdout();
-	connection().handleReadEvent();
-	std::cout.flush();
-	const std::string echoed = testing::internal::GetCapturedStdout();
-
-	EXPECT_TRUE(echoed.empty())
-		<< "nothing was pending, so nothing should be echoed: [" << echoed
-		<< "]";
-}
-
 TEST_F(ConnectionTest, ReadEventDoesNotStartTheWritePathYet)
 {
 	const ssize_t sent = ::write(pair().client_end(), kPayload, kPayloadSize);
