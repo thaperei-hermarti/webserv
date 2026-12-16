@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:16:46 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:16:48 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -38,6 +38,7 @@ class HttpRequestParser
 	void feed(const char* data, std::size_t len);
 	bool isComplete() const;
 	bool isError() const;
+	bool headersComplete() const;
 	HttpRequest& getRequest();
 	std::size_t consumed() const;
 	void reset();

@@ -6,7 +6,7 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:22:09 by hermarti          #+#    #+#             */
-/*   Updated: 2026/08/14 13:22:10 by hermarti         ###   ########.fr       */
+/*   Updated: 2026/12/04 00:00:00 by herom-s          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -20,11 +20,67 @@
 #include "server/ConnState.hpp"
 #include "server/EventType.hpp"
 #include "server/Reactor.hpp"
+#include <cctype>
 #include <cstddef>
 #include <string>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+
+static std::string lowercase(const std::string& value)
+{
+	std::string lower = value;
+	for (std::size_t i = 0; i < lower.size(); ++i)
+	{
+		lower[i] = static_cast<char>(
+			std::tolower(static_cast<unsigned char>(lower[i])));
+	}
+	return lower;
+}
+
+// Connection is a comma-separated list of tokens; compare each one exactly.
+static bool connectionHeaderHasToken(const std::string& value,
+									 const std::string& token)
+{
+	const std::string lower = lowercase(value);
+	std::size_t start = 0;
+
+	while (start < lower.size())
+	{
+		const std::size_t comma = lower.find(',', start);
+		const std::string part = lower.substr(
+			start,
+			comma == std::string::npos ? std::string::npos : comma - start);
+		const std::size_t first = part.find_first_not_of(" \t");
+		const std::size_t last = part.find_last_not_of(" \t");
+		if (first != std::string::npos &&
+			part.substr(first, last - first + 1) == token)
+		{
+			return true;
+		}
+		if (comma == std::string::npos)
+		{
+			break;
+		}
+		start = comma + 1;
+	}
+	return false;
+}
+
+static bool shouldKeepAlive(const HttpRequest& request)
+{
+	const std::string& connection = request.getHeader("connection");
+
+	if (connectionHeaderHasToken(connection, "close"))
+	{
+		return false;
+	}
+	if (request.getVersion() == "HTTP/1.1")
+	{
+		return true;
+	}
+	return connectionHeaderHasToken(connection, "keep-alive");
+}
 
 Connection::Connection(int fd,
 					   ServerConfig& config,
@@ -34,8 +90,8 @@ Connection::Connection(int fd,
 	  out_sent_(0), request_parser_(config.getClientMaxBodySize()),
 	  current_response_(NULL), server_config_(config), reactor_(&reactor),
 	  cgi_handler_(NULL), listener_port_(listener_port),
-	  last_activity_(time(NULL)), keep_alive_(false), cgi_pending_(false),
-	  cgi_suppress_body_(false)
+	  last_activity_(time(NULL)), header_deadline_(0), keep_alive_(true),
+	  close_after_flush_(false), cgi_pending_(false), cgi_suppress_body_(false)
 {
 	if (listener_port_ < 0)
 	{
@@ -63,8 +119,10 @@ Connection::Connection(const Connection& other)
 							: NULL),
 	  server_config_(other.server_config_), reactor_(other.reactor_),
 	  cgi_handler_(NULL), listener_port_(other.listener_port_),
-	  last_activity_(other.last_activity_), keep_alive_(other.keep_alive_),
-	  cgi_pending_(false), cgi_suppress_body_(false)
+	  last_activity_(other.last_activity_),
+	  header_deadline_(other.header_deadline_), keep_alive_(other.keep_alive_),
+	  close_after_flush_(other.close_after_flush_), cgi_pending_(false),
+	  cgi_suppress_body_(false)
 {
 }
 
@@ -90,7 +148,9 @@ Connection& Connection::operator=(const Connection& other)
 		cgi_handler_ = NULL;
 		listener_port_ = other.listener_port_;
 		last_activity_ = other.last_activity_;
+		header_deadline_ = other.header_deadline_;
 		keep_alive_ = other.keep_alive_;
+		close_after_flush_ = other.close_after_flush_;
 		cgi_pending_ = false;
 		cgi_suppress_body_ = false;
 	}
@@ -155,6 +215,11 @@ void Connection::handleReadEvent()
 	bytes_read = recv(fd_, buffer, READ_CHUNK, 0);
 	if (bytes_read <= 0)
 	{
+		if (out_sent_ < out_buffer_.size())
+		{
+			close_after_flush_ = true;
+			return;
+		}
 		closeConnection();
 		return;
 	}
@@ -200,11 +265,19 @@ void Connection::handleWriteEvent()
 	}
 	out_sent_ = 0;
 	std::string().swap(out_buffer_);
-	reactor_->updateEvents(fd_, READ);
 	if (!cgi_pending_)
 	{
 		delete cgi_handler_;
 		cgi_handler_ = NULL;
+	}
+	if (close_after_flush_ && !cgi_pending_)
+	{
+		closeConnection();
+		return;
+	}
+	reactor_->updateEvents(fd_, READ);
+	if (!cgi_pending_)
+	{
 		delete current_response_;
 		current_response_ = NULL;
 		if (!in_buffer_.empty())
@@ -239,7 +312,11 @@ bool Connection::isTimedOut(time_t now) const
 	{
 		return cgi_handler_->isTimedOut(now);
 	}
-	return now - last_activity_ >= server_config_.idle_timeout_;
+	if (now - last_activity_ >= server_config_.idle_timeout_)
+	{
+		return true;
+	}
+	return header_deadline_ != 0 && now >= header_deadline_;
 }
 
 bool Connection::wantsWrite() const
@@ -264,110 +341,126 @@ void Connection::queueOutput(const std::string& out_buffer)
 	}
 }
 
-void Connection::processRequest()
+void Connection::consumeRequest(std::size_t consumed)
 {
-	if (in_buffer_.empty() || cgi_pending_)
-	{
-		return;
-	}
-
-	const bool HEAD_REQUEST =
-		request_parser_.getRequest().getMethod() == "HEAD";
-
-	if (request_parser_.isError())
-	{
-		const int STATUS = request_parser_.errorStatus();
-		HttpResponse* response = new HttpResponse();
-		response->setStatus(
-			STATUS, STATUS == 413 ? "Payload Too Large" : "Bad Request");
-		response->setSuppressBody(HEAD_REQUEST);
-		delete current_response_;
-		current_response_ = response;
-		std::string().swap(in_buffer_);
-		fed_ = 0;
-		request_parser_.reset();
-		sendResponse(*current_response_);
-		return;
-	}
-
-	if (!request_parser_.isComplete())
-	{
-		return;
-	}
-
-	state_ = DISPATCHING;
-	HttpRequest& request = request_parser_.getRequest();
-	LocationConfig* location = server_config_.matchLocation(request.getUri());
-	const std::size_t CONSUMED = request_parser_.consumed();
-	if (location != NULL && Router::isCgiRequest(request, server_config_))
-	{
-		delete current_response_;
-		current_response_ = NULL;
-		cgi_suppress_body_ = HEAD_REQUEST;
-		cgi_handler_ = new CgiHandler(reactor_, this);
-		if (cgi_handler_->start(
-				request, *location, request.getHeader("host"), listener_port_))
-		{
-			in_buffer_.erase(0, CONSUMED);
-			request_parser_.reset();
-			fed_ = 0;
-			if (in_buffer_.empty())
-			{
-				std::string().swap(in_buffer_);
-			}
-			if (!in_buffer_.empty())
-			{
-				request_parser_.feed(&in_buffer_[0], in_buffer_.size());
-				fed_ = in_buffer_.size();
-			}
-			cgi_pending_ = true;
-			state_ = RUNNING_CGI;
-			return;
-		}
-		const int STATUS = cgi_handler_->getResponse().getStatusCode();
-		delete cgi_handler_;
-		cgi_handler_ = NULL;
-		current_response_ = new HttpResponse(
-			ResponseBuilder::buildErrorResponse(STATUS, server_config_));
-		current_response_->setSuppressBody(HEAD_REQUEST);
-		in_buffer_.erase(0, CONSUMED);
-		request_parser_.reset();
-		fed_ = 0;
-		if (in_buffer_.empty())
-		{
-			std::string().swap(in_buffer_);
-		}
-		if (!in_buffer_.empty())
-		{
-			request_parser_.feed(&in_buffer_[0], in_buffer_.size());
-			fed_ = in_buffer_.size();
-		}
-		sendResponse(*current_response_);
-		return;
-	}
-
-	HttpResponse* response =
-		new HttpResponse(Router::route(request, server_config_));
-	response->setSuppressBody(HEAD_REQUEST);
-	delete current_response_;
-	current_response_ = response;
-	in_buffer_.erase(0, CONSUMED);
+	in_buffer_.erase(0, consumed);
 	request_parser_.reset();
 	fed_ = 0;
+	header_deadline_ = 0;
 	if (in_buffer_.empty())
 	{
 		std::string().swap(in_buffer_);
+		return;
 	}
-	if (!in_buffer_.empty())
+	request_parser_.feed(&in_buffer_[0], in_buffer_.size());
+	fed_ = in_buffer_.size();
+}
+
+void Connection::processRequest()
+{
+	while (!in_buffer_.empty() && !close_after_flush_ && !cgi_pending_)
 	{
-		request_parser_.feed(&in_buffer_[0], in_buffer_.size());
-		fed_ = in_buffer_.size();
+		if (header_deadline_ == 0)
+		{
+			header_deadline_ = time(NULL) + server_config_.header_timeout_;
+		}
+		const bool HEAD_REQUEST =
+			request_parser_.getRequest().getMethod() == "HEAD";
+		if (request_parser_.headersComplete())
+		{
+			header_deadline_ = 0;
+		}
+
+		if (request_parser_.isError())
+		{
+			const int STATUS = request_parser_.errorStatus();
+			HttpResponse* response = new HttpResponse();
+			response->setStatus(
+				STATUS, STATUS == 413 ? "Payload Too Large" : "Bad Request");
+			response->setSuppressBody(HEAD_REQUEST);
+			delete current_response_;
+			current_response_ = response;
+			std::string().swap(in_buffer_);
+			fed_ = 0;
+			request_parser_.reset();
+			header_deadline_ = 0;
+			keep_alive_ = false;
+			close_after_flush_ = true;
+			sendResponse(*current_response_);
+			return;
+		}
+
+		if (!request_parser_.isComplete())
+		{
+			return;
+		}
+
+		state_ = DISPATCHING;
+		HttpRequest& request = request_parser_.getRequest();
+		keep_alive_ = shouldKeepAlive(request);
+		LocationConfig* location =
+			server_config_.matchLocation(request.getUri());
+		const std::size_t CONSUMED = request_parser_.consumed();
+		if (location != NULL && Router::isCgiRequest(request, server_config_))
+		{
+			delete current_response_;
+			current_response_ = NULL;
+			cgi_suppress_body_ = HEAD_REQUEST;
+			cgi_handler_ = new CgiHandler(reactor_, this);
+			if (cgi_handler_->start(request,
+									*location,
+									request.getHeader("host"),
+									listener_port_))
+			{
+				consumeRequest(CONSUMED);
+				if (!keep_alive_)
+				{
+					close_after_flush_ = true;
+				}
+				cgi_pending_ = true;
+				state_ = RUNNING_CGI;
+				return;
+			}
+			const int STATUS = cgi_handler_->getResponse().getStatusCode();
+			delete cgi_handler_;
+			cgi_handler_ = NULL;
+			current_response_ = new HttpResponse(
+				ResponseBuilder::buildErrorResponse(STATUS, server_config_));
+			current_response_->setSuppressBody(HEAD_REQUEST);
+			consumeRequest(CONSUMED);
+			if (!keep_alive_)
+			{
+				close_after_flush_ = true;
+			}
+			sendResponse(*current_response_);
+			if (close_after_flush_)
+			{
+				return;
+			}
+			continue;
+		}
+
+		HttpResponse* response =
+			new HttpResponse(Router::route(request, server_config_));
+		response->setSuppressBody(HEAD_REQUEST);
+		delete current_response_;
+		current_response_ = response;
+		consumeRequest(CONSUMED);
+		if (!keep_alive_)
+		{
+			close_after_flush_ = true;
+		}
+		sendResponse(*current_response_);
+		if (close_after_flush_)
+		{
+			return;
+		}
 	}
-	sendResponse(*current_response_);
 }
 
 void Connection::sendResponse(HttpResponse& response)
 {
+	response.setHeader("Connection", keep_alive_ ? "keep-alive" : "close");
 	state_ = WRITING_RESPONSE;
 	queueOutput(response.toString());
 }
