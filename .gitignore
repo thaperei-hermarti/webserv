@@ -9,3 +9,4 @@ www/uploads/*
 cgi_tester
 __pycache__/
 *.pyc
+fixtures/tester/post_body
