@@ -15,10 +15,8 @@
 
 #include <vector>
 
-#include "cgi/CgiRegistry.hpp"
 #include "config/ServerConfig.hpp"
 #include "server/Reactor.hpp"
-#include "server/SessionManager.hpp"
 
 class Acceptor;
 
@@ -39,8 +37,6 @@ class Server
 	Reactor reactor_;
 	std::vector<Acceptor*> acceptors_;
 	std::vector<ServerConfig> configs_;
-	CgiRegistry cgi_registry_;
-	SessionManager session_manager_;
 };
 
 #endif

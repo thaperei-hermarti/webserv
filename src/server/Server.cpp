@@ -33,9 +33,7 @@ Server::~Server()
 }
 
 Server::Server(const Server& other)
-	: acceptors_(other.acceptors_), configs_(other.configs_),
-	  cgi_registry_(other.cgi_registry_),
-	  session_manager_(other.session_manager_)
+	: acceptors_(other.acceptors_), configs_(other.configs_)
 {
 }
 
@@ -45,8 +43,6 @@ Server& Server::operator=(const Server& other)
 	{
 		acceptors_ = other.acceptors_;
 		configs_ = other.configs_;
-		cgi_registry_ = other.cgi_registry_;
-		session_manager_ = other.session_manager_;
 	}
 	return *this;
 }
