@@ -23,19 +23,9 @@
 #include "http/response/HttpResponse.hpp"
 
 class CgiHandler;
-class IEventHandler;
 class Reactor;
-
-class ICgiResponseSink
-{
-  public:
-	virtual ~ICgiResponseSink()
-	{
-	}
-	virtual void onCgiComplete(CgiHandler* handler,
-							   const std::string& output,
-							   bool gateway_error) = 0;
-};
+class ICgiResponseSink;
+class IEventHandler;
 
 class CgiHandler
 {
