@@ -386,7 +386,7 @@ void HttpRequestParser::unchunkBody()
 		state_ = ERROR;
 		return;
 	}
-	request_.setBody(request_.getBody() + buffer_.substr(DATA_START, size));
+	request_.appendBody(buffer_.data() + DATA_START, size);
 	cursor_ = DATA_START + size + 2;
 }
 
