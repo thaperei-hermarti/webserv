@@ -56,6 +56,9 @@ class Connection : public IEventHandler, public ICgiResponseSink
   private:
 	void closeConnection();
 	void processRequest();
+	void setLogRequest(const HttpRequest& request);
+	void logAccess(const HttpResponse& response) const;
+	std::string peerAddress() const;
 	void consumeRequest(std::size_t consumed);
 	void sendResponse(HttpResponse& response);
 
@@ -78,6 +81,9 @@ class Connection : public IEventHandler, public ICgiResponseSink
 	bool close_after_flush_;
 	bool cgi_pending_;
 	bool cgi_suppress_body_;
+	std::string log_method_;
+	std::string log_target_;
+	std::string log_version_;
 };
 
 #endif
