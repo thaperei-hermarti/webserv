@@ -103,7 +103,7 @@ ALLOWED_CHAR = ? any character except whitespaces, ';', '{', '}' ?;
 ## Business rules
 
 - In listen directive, only hostname or ipv4 are accepted for the interface (each octet must be between 0-255)
-- client_max_body_size must be in megabytes (mandatory m suffix)
+- client_max_body_size is a number of bytes; an optional m suffix multiplies it by 1 MiB
 - Empty values are not accepted
 - Wildcard and regex is not allowed in any field
 - File extension must have alphabetic characters and no spaces
