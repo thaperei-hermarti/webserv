@@ -1,16 +1,20 @@
 /* ************************************************************************** */
 /*                                                                            */
 /*                                                        :::      ::::::::   */
-/*   webserv.hpp                                        :+:      :+:    :+:   */
+/*   session_test.cpp                                   :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
-/*   Created: 2026/07/31 17:34:55 by hermarti          #+#    #+#             */
-/*   Updated: 2026/07/31 17:38:43 by hermarti         ###   ########.fr       */
+/*   Created: 2026/08/14 13:25:53 by hermarti          #+#    #+#             */
+/*   Updated: 2026/08/14 13:25:54 by hermarti         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
-#ifndef WEBSERV_HPP
-#define WEBSERV_HPP
+#include "server/Session.hpp"
 
-#endif
+#include <gtest/gtest.h>
+
+TEST(SessionTest, HeaderCompiles)
+{
+	SUCCEED();
+}
