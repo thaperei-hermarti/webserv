@@ -322,6 +322,7 @@ bool CgiHandler::execute(HttpRequest& request,
 	}
 	const std::string SCRIPT =
 		absolutePath(StaticFileHandler::resolvePath(script_uri, config));
+	const std::string EXECUTABLE = absolutePath(interpreter);
 	if (SCRIPT.empty())
 	{
 		fail(502, "Bad Gateway");
@@ -376,7 +377,7 @@ bool CgiHandler::execute(HttpRequest& request,
 		}
 		std::vector<char*> envp = toCharArray();
 		char* argv[3];
-		argv[0] = const_cast<char*>(interpreter.c_str());
+		argv[0] = const_cast<char*>(EXECUTABLE.c_str());
 		argv[1] = const_cast<char*>(SCRIPT_NAME.c_str());
 		argv[2] = NULL;
 		execve(argv[0], argv, &envp[0]);
