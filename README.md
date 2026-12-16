@@ -59,6 +59,13 @@ The configuration file is the only argument. Relative paths in the file
 are resolved from the directory `webserv` is started in, so run it from the
 repository root with the shipped configs.
 
+Logging goes to stderr through `Logger`: startup prints `[INFO] listening on
+host:port` and every response prints one access line such as
+`[INFO] 127.0.0.1 "GET / HTTP/1.1" 200 1423`. Set `WEBSERV_LOG_LEVEL` to
+`DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `OFF` to filter the output,
+e.g. `WEBSERV_LOG_LEVEL=WARNING ./webserv config/default.conf` silences access
+logs during load runs.
+
 With `config/default.conf` the server listens on port 8000:
 
 - `http://localhost:8000/` — static site (`www/`);
