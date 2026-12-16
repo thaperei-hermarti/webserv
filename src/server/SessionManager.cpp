@@ -49,7 +49,7 @@ void SessionManager::cleanupExpired()
 {
 }
 
-std::string SessionManager::generateSessionId() const
+std::string SessionManager::generateSessionId()
 {
 	return std::string();
 }

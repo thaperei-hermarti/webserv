@@ -108,6 +108,16 @@ void HttpRequest::setVersion(const std::string& version)
 	version_ = version;
 }
 
+void HttpRequest::appendBody(const char* data, std::size_t len)
+{
+	body_.append(data, len);
+}
+
+void HttpRequest::releaseBody()
+{
+	std::string().swap(body_);
+}
+
 void HttpRequest::setBody(const std::string& body)
 {
 	body_ = body;
