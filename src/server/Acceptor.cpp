@@ -11,6 +11,7 @@
 /* ************************************************************************** */
 
 #include <server/EventType.hpp>
+#include "logger/Logger.hpp"
 #include "server/Reactor.hpp"
 #include "server/Acceptor.hpp"
 #include "server/Connection.hpp"
@@ -18,7 +19,6 @@
 #include <cstddef>
 #include <cstring>
 #include <ctime>
-#include <iostream>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sstream>
@@ -53,7 +53,7 @@ Acceptor::Acceptor(const std::string& host,
 	rc = getaddrinfo(host.c_str(), os.str().c_str(), &hints, &result);
 	if (rc != 0)
 	{
-		std::cerr << "server:error:getaddrinfo:" << gai_strerror(rc) << '\n';
+		Logger::error(std::string("getaddrinfo: ") + gai_strerror(rc));
 		return;
 	}
 	for (struct addrinfo* ai = result; ai != NULL; ai = ai->ai_next)
@@ -62,7 +62,7 @@ Acceptor::Acceptor(const std::string& host,
 		listen_fd_ = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
 		if (listen_fd_ < 0)
 		{
-			std::cerr << "server:error:socket:" << strerror(errno) << '\n';
+			Logger::error(std::string("socket: ") + strerror(errno));
 			continue;
 		}
 		if (setsockopt(listen_fd_,
@@ -71,7 +71,7 @@ Acceptor::Acceptor(const std::string& host,
 					   &option,
 					   sizeof(option)) != 0)
 		{
-			std::cerr << "server:error:setsockopt:" << strerror(errno) << '\n';
+			Logger::error(std::string("setsockopt: ") + strerror(errno));
 			close(listen_fd_);
 			listen_fd_ = -1;
 			continue;
@@ -80,20 +80,21 @@ Acceptor::Acceptor(const std::string& host,
 		{
 			break;
 		}
-		std::cerr << "server:error:bind:" << strerror(errno) << '\n';
+		Logger::error(std::string("bind: ") + strerror(errno));
 		close(listen_fd_);
 		listen_fd_ = -1;
 	}
 	freeaddrinfo(result);
 	if (listen_fd_ < 0)
 	{
-		std::cerr << "server:error:bind:unable to bind " << host << ':' << port
-				  << '\n';
+		std::ostringstream message;
+		message << "bind: unable to bind " << host << ':' << port;
+		Logger::error(message.str());
 		return;
 	}
 	if (listen(listen_fd_, SOMAXCONN) != 0)
 	{
-		std::cerr << "server:error:listen:" << strerror(errno) << '\n';
+		Logger::error(std::string("listen: ") + strerror(errno));
 		close(listen_fd_);
 		listen_fd_ = -1;
 		return;
@@ -102,7 +103,7 @@ Acceptor::Acceptor(const std::string& host,
 	if (flags == -1 || fcntl(listen_fd_, F_SETFL, flags | O_NONBLOCK) == -1 ||
 		fcntl(listen_fd_, F_SETFD, FD_CLOEXEC) == -1)
 	{
-		std::cerr << "server:error:fcntl:" << strerror(errno) << '\n';
+		Logger::error(std::string("fcntl: ") + strerror(errno));
 		close(listen_fd_);
 		listen_fd_ = -1;
 		return;
@@ -191,7 +192,7 @@ void Acceptor::acceptNewClient()
 				dropOnePendingClient();
 				return;
 			}
-			std::cerr << "server:error:accept:" << strerror(errno) << '\n';
+			Logger::error(std::string("accept: ") + strerror(errno));
 			return;
 		}
 		int flags = fcntl(client_fd, F_GETFL, 0);
@@ -199,7 +200,7 @@ void Acceptor::acceptNewClient()
 			fcntl(client_fd, F_SETFL, flags | O_NONBLOCK) == -1 ||
 			fcntl(client_fd, F_SETFD, FD_CLOEXEC) == -1)
 		{
-			std::cerr << "server:error:fcntl:" << strerror(errno) << '\n';
+			Logger::error(std::string("fcntl: ") + strerror(errno));
 			close(client_fd);
 			continue;
 		}
@@ -233,8 +234,8 @@ void Acceptor::dropOnePendingClient()
 	const time_t now = time(NULL);
 	if (now != last_emfile_log_)
 	{
-		std::cerr << "server:error:accept:" << strerror(EMFILE)
-				  << " (dropped a pending connection)\n";
+		Logger::error(std::string("accept: ") + strerror(EMFILE) +
+					  " (dropped a pending connection)");
 		last_emfile_log_ = now;
 	}
 }

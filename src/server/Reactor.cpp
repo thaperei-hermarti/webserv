@@ -11,6 +11,7 @@
 /* ************************************************************************** */
 
 #include "server/Reactor.hpp"
+#include "logger/Logger.hpp"
 #include "server/EventType.hpp"
 #include "server/IEventHandler.hpp"
 #include <cerrno>
@@ -18,7 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <iostream>
+#include <sstream>
 #include <sys/epoll.h>
 #include <unistd.h>
 #include <vector>
@@ -27,7 +28,7 @@ Reactor::Reactor() : epoll_fd_(epoll_create(1))
 {
 	if (epoll_fd_ < 0 || fcntl(epoll_fd_, F_SETFD, FD_CLOEXEC) == -1)
 	{
-		std::cerr << "server:error:epoll_create:" << strerror(errno) << '\n';
+		Logger::error(std::string("epoll_create: ") + strerror(errno));
 		exit(EXIT_FAILURE);
 	}
 	events_.resize(MAX_EVENTS);
@@ -61,7 +62,7 @@ void Reactor::registerHandler(IEventHandler* handler, EventType event_type)
 	ev.data.ptr = handler;
 	if (epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, handler->getFd(), &ev) == -1)
 	{
-		std::cerr << "server:error:epoll_ctl_add:" << strerror(errno) << '\n';
+		Logger::error(std::string("epoll_ctl_add: ") + strerror(errno));
 	}
 	else
 	{
@@ -94,7 +95,7 @@ void Reactor::unregisterHandler(int fd)
 	}
 	if (epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, NULL) == -1)
 	{
-		std::cerr << "server:error:epoll_ctl_del:" << strerror(errno) << '\n';
+		Logger::error(std::string("epoll_ctl_del: ") + strerror(errno));
 		return;
 	}
 	IEventHandler* handler = it->second.handler_;
@@ -139,7 +140,7 @@ void Reactor::updateEvents(int fd, EventType event_type)
 	ev.data.ptr = it->second.handler_;
 	if (epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &ev) == -1)
 	{
-		std::cerr << "server:error:epoll_ctl_mod:" << strerror(errno) << '\n';
+		Logger::error(std::string("epoll_ctl_mod: ") + strerror(errno));
 	}
 	else
 	{
@@ -190,8 +191,7 @@ void Reactor::run()
 		{
 			if (errno != EINTR)
 			{
-				std::cerr << "server:error:epoll_wait:" << strerror(errno)
-						  << '\n';
+				Logger::error(std::string("epoll_wait: ") + strerror(errno));
 				return;
 			}
 		}
@@ -217,7 +217,9 @@ void Reactor::handleError(IEventHandler* handler)
 {
 	if (handler->getFd() >= 0)
 	{
-		std::cerr << "server:error:EPOLLERR on fd " << handler->getFd() << '\n';
+		std::ostringstream message;
+		message << "EPOLLERR on fd " << handler->getFd();
+		Logger::error(message.str());
 	}
 	handler->handleReadEvent();
 }
