@@ -32,6 +32,25 @@ namespace
 {
 const time_t CGI_TIMEOUT_SECONDS = 30;
 
+std::string absolutePath(const std::string& path)
+{
+	if (path.empty() || path[0] == '/')
+	{
+		return path;
+	}
+	char buffer[4096];
+	if (getcwd(buffer, sizeof(buffer)) == NULL)
+	{
+		return path;
+	}
+	std::string result(buffer);
+	if (result.empty() || result[result.size() - 1] != '/')
+	{
+		result += '/';
+	}
+	return result + path;
+}
+
 std::string uriPath(const std::string& uri)
 {
 	const std::size_t QUERY = uri.find('?');
@@ -302,7 +321,7 @@ bool CgiHandler::execute(HttpRequest& request,
 		return false;
 	}
 	const std::string SCRIPT =
-		StaticFileHandler::resolvePath(script_uri, config);
+		absolutePath(StaticFileHandler::resolvePath(script_uri, config));
 	if (SCRIPT.empty())
 	{
 		fail(502, "Bad Gateway");
@@ -345,10 +364,20 @@ bool CgiHandler::execute(HttpRequest& request,
 		close(stdout_pipe_[0]);
 		close(stdout_pipe_[1]);
 
+		const std::size_t SLASH = SCRIPT.rfind('/');
+		const std::string SCRIPT_DIR = SLASH == std::string::npos || SLASH == 0
+										   ? "/"
+										   : SCRIPT.substr(0, SLASH);
+		const std::string SCRIPT_NAME =
+			SLASH == std::string::npos ? SCRIPT : SCRIPT.substr(SLASH + 1);
+		if (chdir(SCRIPT_DIR.c_str()) != 0)
+		{
+			_exit(126);
+		}
 		std::vector<char*> envp = toCharArray();
 		char* argv[3];
 		argv[0] = const_cast<char*>(interpreter.c_str());
-		argv[1] = const_cast<char*>(SCRIPT.c_str());
+		argv[1] = const_cast<char*>(SCRIPT_NAME.c_str());
 		argv[2] = NULL;
 		execve(argv[0], argv, &envp[0]);
 		_exit(127);
@@ -614,7 +643,7 @@ void CgiHandler::buildEnv(HttpRequest& request,
 	const std::string& uri = request.getUri();
 	const std::size_t QUESTION_MARK = uri.find('?');
 	const std::string SCRIPT_FILENAME =
-		StaticFileHandler::resolvePath(script_uri, config);
+		absolutePath(StaticFileHandler::resolvePath(script_uri, config));
 	const std::string QUERY_STRING =
 		QUESTION_MARK == std::string::npos ? "" : uri.substr(QUESTION_MARK + 1);
 	std::string server_name;
