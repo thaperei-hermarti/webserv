@@ -36,11 +36,7 @@ SRC_FILES = \
 	server/StaticFileHandler.cpp \
 	server/UploadHandler.cpp \
 	server/DeleteHandler.cpp \
-	server/Cookie.cpp \
-	server/Session.cpp \
-	server/SessionManager.cpp \
 	cgi/CgiHandler.cpp \
-	cgi/CgiRegistry.cpp \
 	cgi/CgiPipeEventHandler.cpp \
 	cgi/ICgiResponseSink.cpp \
 	logger/Logger.cpp
