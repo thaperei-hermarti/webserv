@@ -10,6 +10,7 @@
 /*                                                                            */
 /* ************************************************************************** */
 
+#include "cgi/ICgiResponseSink.hpp"
 #include "http/request/HttpRequest.hpp"
 #include "config/LocationConfig.hpp"
 #include "server/IEventHandler.hpp"
