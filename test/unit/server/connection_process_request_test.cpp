@@ -25,6 +25,7 @@
 #include <fstream>
 #include <string>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 
@@ -259,6 +260,10 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	const std::string empty_script_path = root + "/empty.sh";
 	const std::string static_path = root + "/after.txt";
 	const std::string error_page_path = root + "/gateway.html";
+	const std::string sub_dir = root + "/sub";
+	const std::string cwd_script_path = sub_dir + "/cwd.sh";
+	const std::string relative_data_path = sub_dir + "/relative.txt";
+	ASSERT_EQ(0, ::mkdir(sub_dir.c_str(), 0700)) << std::strerror(errno);
 	{
 		std::ofstream script(script_path.c_str());
 		ASSERT_TRUE(script.is_open());
@@ -310,6 +315,19 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 		ASSERT_TRUE(output.is_open());
 		output << "gateway failure page";
 	}
+	{
+		std::ofstream data(relative_data_path.c_str());
+		ASSERT_TRUE(data.is_open());
+		data << "relative-cwd-ok";
+	}
+	{
+		std::ofstream script(cwd_script_path.c_str());
+		ASSERT_TRUE(script.is_open());
+		script << "#!/bin/sh\n"
+				  "body=$(cat relative.txt)\n"
+				  "printf 'Status: 200 OK\\r\\n"
+				  "Content-Type: text/plain\\r\\n\\r\\n%s' \"$body\"\n";
+	}
 
 	PairFds pair;
 	ASSERT_TRUE(pair.ok()) << std::strerror(errno);
@@ -353,6 +371,7 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 		"GET /after.txt HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
 		"POST /post.sh HTTP/1.1\r\nHost: example.test:9000\r\n"
 		"Content-Length: 9\r\n\r\npost-body"
+		"GET /sub/cwd.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
 		"GET /redirect.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
 		"GET /passthrough.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
 		"GET /failed.sh HTTP/1.1\r\nHost: example.test:9000\r\n\r\n"
@@ -390,6 +409,9 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	::unlink(empty_script_path.c_str());
 	::unlink(static_path.c_str());
 	::unlink(error_page_path.c_str());
+	::unlink(cwd_script_path.c_str());
+	::unlink(relative_data_path.c_str());
+	::rmdir(sub_dir.c_str());
 	::rmdir(root.c_str());
 	ASSERT_TRUE(request_written) << std::strerror(errno);
 
@@ -401,6 +423,9 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	const std::size_t post_response =
 		received.find("HTTP/1.1 200 OK", static_response + 1);
 	const std::size_t post_body = received.find("post-body");
+	const std::size_t cwd_response =
+		received.find("HTTP/1.1 200 OK", post_response + 1);
+	const std::size_t cwd_body = received.find("relative-cwd-ok");
 	const std::size_t redirect_response = received.find("HTTP/1.1 302 Found");
 	const std::size_t redirect_location =
 		received.find("Location: https://example.test/next");
@@ -423,6 +448,8 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	EXPECT_NE(std::string::npos, static_body);
 	EXPECT_NE(std::string::npos, post_response);
 	EXPECT_NE(std::string::npos, post_body);
+	EXPECT_NE(std::string::npos, cwd_response);
+	EXPECT_NE(std::string::npos, cwd_body);
 	EXPECT_NE(std::string::npos, redirect_response);
 	EXPECT_NE(std::string::npos, redirect_location);
 	EXPECT_NE(std::string::npos, raw_cgi_response);
@@ -435,7 +462,9 @@ TEST(ConnectionCgiIntegrationTest, RoutesCgiAsynchronouslyAndKeepsPipelineOrder)
 	EXPECT_LT(static_response, static_body);
 	EXPECT_LT(static_body, post_response);
 	EXPECT_LT(post_response, post_body);
-	EXPECT_LT(post_body, redirect_response);
+	EXPECT_LT(post_body, cwd_response);
+	EXPECT_LT(cwd_response, cwd_body);
+	EXPECT_LT(cwd_body, redirect_response);
 	EXPECT_LT(redirect_response, redirect_location);
 	EXPECT_LT(redirect_location, raw_cgi_response);
 	EXPECT_LT(raw_cgi_response, first_gateway);
