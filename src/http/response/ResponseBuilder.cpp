@@ -21,13 +21,13 @@
 
 static std::string lowerExtension(const std::string& path)
 {
-	const std::size_t slash = path.find_last_of('/');
-	const std::size_t dot = path.find_last_of('.');
-	if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
+	const std::size_t SLASH = path.find_last_of('/');
+	const std::size_t DOT = path.find_last_of('.');
+	if (DOT == std::string::npos || (SLASH != std::string::npos && DOT < SLASH))
 	{
 		return "";
 	}
-	std::string extension = path.substr(dot);
+	std::string extension = path.substr(DOT);
 	for (std::size_t i = 0; i < extension.size(); ++i)
 	{
 		extension[i] = static_cast<char>(
@@ -38,41 +38,41 @@ static std::string lowerExtension(const std::string& path)
 
 static std::string contentTypeForPath(const std::string& path)
 {
-	const std::string extension = lowerExtension(path);
+	const std::string EXTENSION = lowerExtension(path);
 
-	if (extension == ".html" || extension == ".htm")
+	if (EXTENSION == ".html" || EXTENSION == ".htm")
 	{
 		return "text/html";
 	}
-	if (extension == ".css")
+	if (EXTENSION == ".css")
 	{
 		return "text/css";
 	}
-	if (extension == ".js")
+	if (EXTENSION == ".js")
 	{
 		return "application/javascript";
 	}
-	if (extension == ".txt")
+	if (EXTENSION == ".txt")
 	{
 		return "text/plain";
 	}
-	if (extension == ".png")
+	if (EXTENSION == ".png")
 	{
 		return "image/png";
 	}
-	if (extension == ".jpg" || extension == ".jpeg")
+	if (EXTENSION == ".jpg" || EXTENSION == ".jpeg")
 	{
 		return "image/jpeg";
 	}
-	if (extension == ".gif")
+	if (EXTENSION == ".gif")
 	{
 		return "image/gif";
 	}
-	if (extension == ".svg")
+	if (EXTENSION == ".svg")
 	{
 		return "image/svg+xml";
 	}
-	if (extension == ".json")
+	if (EXTENSION == ".json")
 	{
 		return "application/json";
 	}
@@ -81,8 +81,8 @@ static std::string contentTypeForPath(const std::string& path)
 
 static std::string httpDate()
 {
-	const std::time_t now = std::time(NULL);
-	const std::tm* gmt = std::gmtime(&now);
+	const std::time_t NOW = std::time(NULL);
+	const std::tm* gmt = std::gmtime(&NOW);
 	if (gmt == NULL)
 	{
 		return "";
@@ -147,6 +147,10 @@ static std::string statusReason(int code)
 			return "Payload Too Large";
 		case 500:
 			return "Internal Server Error";
+		case 502:
+			return "Bad Gateway";
+		case 504:
+			return "Gateway Timeout";
 		default:
 			return "Error";
 	}
@@ -169,6 +173,11 @@ static std::string statusDetail(int code)
 			return "The request body is larger than the server allows.";
 		case 500:
 			return "The server encountered an unexpected condition.";
+		case 502:
+			return "The server received an invalid response from an upstream "
+				   "program.";
+		case 504:
+			return "The upstream program did not respond before the deadline.";
 		default:
 			return "An unexpected error occurred.";
 	}
