@@ -75,6 +75,11 @@ int HttpResponse::getStatusCode() const
 	return status_code_;
 }
 
+std::size_t HttpResponse::getBodySize() const
+{
+	return body_.size();
+}
+
 void HttpResponse::setHeader(const std::string& name, const std::string& value)
 {
 	const std::string lower_name = toLower(name);

@@ -17,11 +17,15 @@
 #include "http/request/HttpRequest.hpp"
 #include "http/response/HttpResponse.hpp"
 #include "http/response/ResponseBuilder.hpp"
+#include "logger/Logger.hpp"
 #include "server/ConnState.hpp"
 #include "server/EventType.hpp"
 #include "server/Reactor.hpp"
 #include <cctype>
+#include <arpa/inet.h>
 #include <cstddef>
+#include <netinet/in.h>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -366,6 +370,7 @@ void Connection::processRequest()
 		}
 		const bool HEAD_REQUEST =
 			request_parser_.getRequest().getMethod() == "HEAD";
+		setLogRequest(request_parser_.getRequest());
 		if (request_parser_.headersComplete())
 		{
 			header_deadline_ = 0;
@@ -458,9 +463,61 @@ void Connection::processRequest()
 	}
 }
 
+void Connection::setLogRequest(const HttpRequest& request)
+{
+	log_method_ = request.getMethod();
+	log_target_ = request.getUri();
+	log_version_ = request.getVersion();
+}
+
+std::string Connection::peerAddress() const
+{
+	if (fd_ < 0)
+	{
+		return "-";
+	}
+	struct sockaddr_storage address;
+	socklen_t length = sizeof(address);
+	if (getpeername(
+			fd_, reinterpret_cast<struct sockaddr*>(&address), &length) != 0)
+	{
+		return "-";
+	}
+	char buffer[INET6_ADDRSTRLEN];
+	const void* source = NULL;
+	if (address.ss_family == AF_INET)
+	{
+		source = &reinterpret_cast<struct sockaddr_in*>(&address)->sin_addr;
+	}
+	else if (address.ss_family == AF_INET6)
+	{
+		source = &reinterpret_cast<struct sockaddr_in6*>(&address)->sin6_addr;
+	}
+	else
+	{
+		return "-";
+	}
+	if (inet_ntop(address.ss_family, source, buffer, sizeof(buffer)) == NULL)
+	{
+		return "-";
+	}
+	return buffer;
+}
+
+void Connection::logAccess(const HttpResponse& response) const
+{
+	std::ostringstream line;
+	line << peerAddress() << " \"" << (log_method_.empty() ? "-" : log_method_)
+		 << " " << (log_target_.empty() ? "-" : log_target_) << " "
+		 << (log_version_.empty() ? "-" : log_version_) << "\" "
+		 << response.getStatusCode() << " " << response.getBodySize();
+	Logger::info(line.str());
+}
+
 void Connection::sendResponse(HttpResponse& response)
 {
 	response.setHeader("Connection", keep_alive_ ? "keep-alive" : "close");
+	logAccess(response);
 	state_ = WRITING_RESPONSE;
 	queueOutput(response.toString());
 }
