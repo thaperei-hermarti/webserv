@@ -13,6 +13,7 @@
 #ifndef WEBSERV_HTTP_RESPONSE_HTTPRESPONSE_HPP
 #define WEBSERV_HTTP_RESPONSE_HTTPRESPONSE_HPP
 
+#include <cstddef>
 #include <map>
 #include <string>
 
@@ -29,6 +30,7 @@ class HttpResponse
 	void setBody(const std::string& body);
 	void setSuppressBody(bool suppress);
 	int getStatusCode() const;
+	std::size_t getBodySize() const;
 	const std::string& toString() const;
 
   private:

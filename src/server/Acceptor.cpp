@@ -110,6 +110,9 @@ Acceptor::Acceptor(const std::string& host,
 	}
 	spare_fd_ = open("/dev/null", O_RDONLY);
 	reactor_->registerHandler(this, READ);
+	std::ostringstream message;
+	message << "listening on " << host << ':' << port;
+	Logger::info(message.str());
 }
 
 Acceptor::~Acceptor()
