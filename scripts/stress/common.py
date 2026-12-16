@@ -43,6 +43,13 @@ def write_config(port):
             "\t\troot www/uploads;\n"
             "\t\tupload_dir www/uploads;\n"
             "\t}\n"
+            "\n"
+            "\tlocation /cgi-bin/ {\n"
+            "\t\tmethod GET POST;\n"
+            "\t\troot cgi-bin;\n"
+            "\t\tcgi_pass .sh /bin/bash;\n"
+            "\t\tcgi_pass .py /usr/bin/python3;\n"
+            "\t}\n"
             "}\n"
         )
     return path
