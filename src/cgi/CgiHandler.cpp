@@ -6,11 +6,12 @@
 /*   By: hermarti <hermarti@student.42sp.org.br>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/08/14 13:20:30 by hermarti          #+#    #+#             */
-/*   Updated: 2026/12/04 23:33:35 by Copilot          ###   ########.fr       */
+/*   Updated: 2026/12/04 23:33:35 by thaperei          ###   ########.fr      */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "cgi/CgiHandler.hpp"
+#include "cgi/ICgiResponseSink.hpp"
 
 #include <cctype>
 #include <cerrno>
@@ -22,8 +23,8 @@
 #include <unistd.h>
 
 #include "logger/Logger.hpp"
+#include "cgi/CgiPipeEventHandler.hpp"
 #include "server/EventType.hpp"
-#include "server/IEventHandler.hpp"
 #include "server/Reactor.hpp"
 #include "server/StaticFileHandler.hpp"
 
@@ -163,45 +164,6 @@ void parseHost(const std::string& authority,
 	}
 }
 } // namespace
-
-class CgiPipeEventHandler : public IEventHandler
-{
-  public:
-	CgiPipeEventHandler(CgiHandler& owner, int fd, bool input)
-		: owner_(owner), fd_(fd), input_(input)
-	{
-	}
-
-	int getFd() const
-	{
-		return fd_;
-	}
-
-	void handleReadEvent()
-	{
-		if (input_)
-		{
-			owner_.closeInput();
-		}
-		else
-		{
-			owner_.readChildOutput();
-		}
-	}
-
-	void handleWriteEvent()
-	{
-		if (input_)
-		{
-			owner_.writeChildInput();
-		}
-	}
-
-  private:
-	CgiHandler& owner_;
-	int fd_;
-	bool input_;
-};
 
 CgiHandler::CgiHandler()
 	: pid_(-1), input_offset_(0), start_time_(0), next_check_time_(0),
