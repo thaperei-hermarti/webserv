@@ -12,6 +12,9 @@ TEST_SRCS = $(shell find $(TEST_DIR) -type f -name '*.cpp' | sort)
 TEST_OBJS = $(patsubst $(TEST_DIR)/%.cpp,$(OBJ_DIR)/test/%.o,$(TEST_SRCS))
 HDR = $(shell find $(INC_DIR) -type f -name '*.hpp')
 
+STRESS_DIR = scripts/stress
+STRESS_SCRIPTS = pipelining fuzz_parser slow_loris fd_exhaustion load load_hey mixed_session
+
 all: $(NAME)
 
 $(NAME): $(OBJ)
@@ -30,6 +33,20 @@ test-run-valgrind: $(TEST_NAME)
 		--track-origins=yes \
 		--track-fds=yes \
 		./$(TEST_NAME) --gtest_color=no
+
+stress-tools:
+	@sh scripts/install-stress-tools.sh
+
+test-stress: $(NAME) stress-tools
+	@command -v python3 >/dev/null 2>&1 || { \
+		echo "[ERROR] python3 is required by the stress suite"; \
+		exit 1; \
+	}
+	@for script in $(STRESS_SCRIPTS); do \
+		echo "[RUN] $(STRESS_DIR)/$$script.py"; \
+		python3 $(STRESS_DIR)/$$script.py || exit 1; \
+	done
+	@echo "[OK] Stress suite passed"
 
 check-deps:
 	@sh scripts/check-deps.sh
@@ -86,7 +103,7 @@ check-tools:
 install-deps:
 	@bash scripts/install-deps.sh
 
-setup: check-tools install-deps check-deps
+setup: check-tools install-deps check-deps stress-tools
 	@bash scripts/setup-hooks.sh
 
 format:
@@ -101,4 +118,4 @@ lint:
 	@clang-tidy $(SRC) -- $(CFLAGS) $(INCLUDES)
 	@echo "[OK] clang-tidy found no issues"
 
-.PHONY: all clean fclean re bonus setup check-tools format format-check lint test test-run test-run-valgrind check-deps install-deps
+.PHONY: all clean fclean re bonus setup check-tools format format-check lint test test-run test-run-valgrind check-deps install-deps stress-tools test-stress

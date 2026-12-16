@@ -56,6 +56,7 @@ class Connection : public IEventHandler, public ICgiResponseSink
   private:
 	void closeConnection();
 	void processRequest();
+	void consumeRequest(std::size_t consumed);
 	void sendResponse(HttpResponse& response);
 
 	int fd_;
@@ -72,7 +73,9 @@ class Connection : public IEventHandler, public ICgiResponseSink
 	CgiHandler* cgi_handler_;
 	int listener_port_;
 	time_t last_activity_;
+	time_t header_deadline_;
 	bool keep_alive_;
+	bool close_after_flush_;
 	bool cgi_pending_;
 	bool cgi_suppress_body_;
 };

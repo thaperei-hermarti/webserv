@@ -7,3 +7,5 @@ tags
 www/uploads/*
 !www/uploads/.gitkeep
 cgi_tester
+__pycache__/
+*.pyc

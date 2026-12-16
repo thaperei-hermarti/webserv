@@ -438,3 +438,64 @@ TEST_F(ConnectionTimeoutTest, ReactorSweepsIdleConnectionsWhileBlocked)
 	::close(wakeup[0]);
 	::close(wakeup[1]);
 }
+
+TEST_F(ConnectionTimeoutTest, TrickledHeadersExpireAtTheHeaderDeadline)
+{
+	ServerConfig trickle_config;
+	trickle_config.idle_timeout_ = 30;
+	trickle_config.header_timeout_ = 2;
+	PairFds trickle_pair;
+	ASSERT_TRUE(trickle_pair.ok()) << std::strerror(errno);
+	ASSERT_TRUE(setNonBlocking(trickle_pair.read_end()))
+		<< std::strerror(errno);
+	Connection trickle(trickle_pair.read_end(), trickle_config, reactor());
+	reactor().registerHandler(&trickle, READ);
+
+	const time_t started = std::time(NULL);
+	const std::string header = "GET / HTTP/1.1\r\nHost: local";
+	std::size_t next = 0;
+	while (std::time(NULL) < started + 3)
+	{
+		const char byte = next < header.size() ? header[next] : 'X';
+		ASSERT_EQ(1, ::write(trickle_pair.client_end(), &byte, 1))
+			<< std::strerror(errno);
+		trickle.handleReadEvent();
+		++next;
+		::usleep(200000);
+	}
+
+	// Every trickled byte refreshed last_activity_, so the idle timeout is
+	// still far away; only the header deadline anchored at the first byte
+	// can expire this connection.
+	EXPECT_TRUE(trickle.isTimedOut(std::time(NULL)));
+	reactor().sweepTimeouts(std::time(NULL));
+	EXPECT_EQ(-1, trickle.getFd());
+	EXPECT_EQ(CLOSED, trickle.getState());
+	EXPECT_FALSE(reactor().isRegistered(trickle_pair.read_end()));
+}
+
+TEST_F(ConnectionTimeoutTest, CompletedHeadersClearTheHeaderDeadline)
+{
+	ServerConfig patient_config;
+	patient_config.idle_timeout_ = 30;
+	patient_config.header_timeout_ = 2;
+	PairFds patient_pair;
+	ASSERT_TRUE(patient_pair.ok()) << std::strerror(errno);
+	ASSERT_TRUE(setNonBlocking(patient_pair.read_end()))
+		<< std::strerror(errno);
+	Connection patient(patient_pair.read_end(), patient_config, reactor());
+	reactor().registerHandler(&patient, READ);
+
+	const char request[] = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+	ASSERT_EQ(static_cast<ssize_t>(sizeof(request) - 1),
+			  ::write(patient_pair.client_end(), request, sizeof(request) - 1))
+		<< std::strerror(errno);
+	patient.handleReadEvent();
+
+	const time_t started = std::time(NULL);
+	waitForClockAdvance(started, 3);
+
+	EXPECT_FALSE(patient.isTimedOut(std::time(NULL)))
+		<< "a completed request must not carry the header deadline forward";
+	EXPECT_NE(-1, patient.getFd());
+}
