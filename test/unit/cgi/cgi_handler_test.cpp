@@ -277,3 +277,17 @@ TEST(CgiHandlerTest, UnresolvableScriptReturnsBadGateway)
 	EXPECT_FALSE(handler.start(request, config, "localhost", 80));
 	EXPECT_EQ(502, handler.getResponse().getStatusCode());
 }
+
+TEST(CgiHandlerTest, TotalRuntimeCapTimesOutDespiteProgress)
+{
+	CgiHandler handler;
+	handler.start_time_ = time(NULL) - 61;
+	handler.last_progress_ = time(NULL);
+	handler.child_exited_ = true;
+	handler.stdout_eof_ = true;
+
+	ASSERT_TRUE(handler.isTimedOut(time(NULL)));
+	handler.handleTimeout();
+
+	EXPECT_EQ(504, handler.getResponse().getStatusCode());
+}
