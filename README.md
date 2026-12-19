@@ -60,11 +60,12 @@ are resolved from the directory `webserv` is started in, so run it from the
 repository root with the shipped configs.
 
 Logging goes to stderr through `Logger`: startup prints `[INFO] listening on
-host:port` and every response prints one access line such as
-`[INFO] 127.0.0.1 "GET / HTTP/1.1" 200 1423`. Set `WEBSERV_LOG_LEVEL` to
-`DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `OFF` to filter the output,
-e.g. `WEBSERV_LOG_LEVEL=WARNING ./webserv config/default.conf` silences access
-logs during load runs.
+host:port`; per-response access lines such as
+`[DEBUG] 127.0.0.1 "GET / HTTP/1.1" 200 1423` (status and body size) are
+emitted at `DEBUG` so default output stays quiet under load. Set
+`WEBSERV_LOG_LEVEL` to `DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `OFF`
+to choose the threshold: `WEBSERV_LOG_LEVEL=DEBUG` enables access logs and
+`WEBSERV_LOG_LEVEL=WARNING` also silences the startup line.
 
 With `config/default.conf` the server listens on port 8000:
 
@@ -197,7 +198,8 @@ its listening socket; the acceptor registers itself on the reactor for `READ`.
    read until EOF, honouring an optional `Status:` header, and parsed into an
    `HttpResponse` whose body the server frames with `Content-Length`. The child
    is reaped with `waitpid(WNOHANG)` from the reactor sweep; 30 s without
-   progress triggers `SIGKILL` and `504`.
+   progress or 60 s total triggers `SIGKILL` and `504`, and output beyond
+   128 MiB is cut off with `502`.
 6. **Response**: handlers return an `HttpResponse`; `Connection::sendResponse`
    adds `Connection: keep-alive` or `close`, queues the serialized bytes into
    `out_buffer_` and arms `EPOLLOUT`. `handleWriteEvent` sends with an offset
