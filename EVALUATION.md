@@ -9,7 +9,8 @@ ports and a second server on the same `interface:port` is expected to fail.
 
 ```sh
 make re
-./webserv config/default.conf
+./webserv                              # no argument: uses config/default.conf
+./webserv config/multi_servers.conf    # or pass a config path explicitly
 ```
 
 Startup prints `[INFO] listening on localhost:8000`. Prefix the command with

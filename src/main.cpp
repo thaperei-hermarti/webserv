@@ -37,16 +37,18 @@ static bool readConfigFile(const std::string& path, std::string& contents)
 
 int main(int argc, char* argv[])
 {
-	if (argc != 2)
+	if (argc > 2)
 	{
-		Logger::error("usage: ./webserv <config file>");
+		Logger::error(
+			"usage: ./webserv [config file] (default: config/default.conf)");
 		return 1;
 	}
 
+	const char* config_path = argc == 2 ? argv[1] : "config/default.conf";
 	std::string contents;
-	if (!readConfigFile(argv[1], contents))
+	if (!readConfigFile(config_path, contents))
 	{
-		Logger::error(std::string("cannot read ") + argv[1]);
+		Logger::error(std::string("cannot read ") + config_path);
 		return 1;
 	}
 

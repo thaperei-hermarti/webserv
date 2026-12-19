@@ -54,10 +54,11 @@ make fclean     # remove objects and the binary
 ./webserv config/default.conf
 ```
 
-The configuration file is the only argument. Relative paths in the file
-(`root`, `upload_dir`, error pages, `cgi_pass` interpreters, the script root)
-are resolved from the directory `webserv` is started in, so run it from the
-repository root with the shipped configs.
+The configuration file is optional: `./webserv` uses `config/default.conf` by
+default, and `./webserv <config file>` runs the given file. Relative paths in
+the file (`root`, `upload_dir`, error pages, `cgi_pass` interpreters, the
+script root) are resolved from the directory `webserv` is started in, so run
+it from the repository root with the shipped configs.
 
 For a command-by-command evaluation walkthrough (configuration checks, curl
 examples, CGI error/timeout demos, port conflicts, siege and the 42 tester),
