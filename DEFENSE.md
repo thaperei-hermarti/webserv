@@ -252,7 +252,7 @@ flowchart LR
     valid hostname/IPv4, port 1–65535), `server_name name...`,
     `root path` (mandatory at server level), `index file...`,
     `client_max_body_size N[m]`, `error_page code... path`.
-  - Location directives: `method GET|POST|DELETE|UPDATE ...`,
+  - Location directives: `method GET|POST|DELETE ...`,
     `autoindex on|off`, `root path`, `index file...`,
     `client_max_body_size N[m]`, `upload_dir path`, `return [code] target`,
     `error_page code... path`, `cgi_pass .ext interpreter`.
@@ -887,7 +887,7 @@ hello world
 | no `errno` after read/write | `grep -rn errno src/` → only `waitpid`, `accept`, epoll, `fcntl`, `unlink`, `readdir`, `getaddrinfo` |
 | compiles without relinking | run `make` twice; second says nothing to be done; `make re` works |
 | status codes | §8 table; `ResponseBuilder::statusReason`/`statusDetail` |
-| multiple interfaces/ports | `config/multi_servers.conf` or two blocks with different `listen` |
+| multiple interfaces/ports | `config/multi_servers.conf`: `www/` on `127.0.0.1:8080`, `www/site1/` on `127.0.0.1:8081`, `www/site2/` on `127.0.0.2:8081` (also `config/isa.conf`) |
 | default error page | `config/default.conf` `error_page 404 www/error_pages/404.html` |
 | body limit | `curl -X POST --data ...` against `/post_body` (limit 100) or a server limit → `413` |
 | routes to different directories | `root` inside a `location` |
@@ -895,7 +895,7 @@ hello world
 | accepted methods per route | `method GET POST DELETE`; `405` + `Allow` |
 | GET/POST/DELETE, upload/retrieve | `config/default.conf` + `/upload/...` |
 | browser: static site, wrong URL, list dir, redirect | `/`, `/nope`, `/gallery/`, `/go` |
-| duplicate listen → error | two blocks on one port → `[ERROR] bind: ...`, exit 1 |
+| duplicate listen → error | `config/duplicate_listen.conf`: two blocks on one port → `[ERROR] bind: ...`, exit 1 |
 | CGI: GET/POST, cwd, errors, infinite loop | `cgi-bin/relative.sh`, `echo.sh`, `request_info.sh`; error → `502`; silent loop → `504` at 30 s; flood → `502` at 128 MiB |
 | siege/stress, availability, memory | `make test-stress`, `scripts/stress/load*.py`; numbers in §10 |
 
@@ -1027,13 +1027,12 @@ test, `valgrind`/stress).
 - No TLS, HTTP/2, range requests, compression, or `POST` bodies to static
   routes (POST goes to upload or CGI only).
 - `HEAD` is never listed in a location's `method` list (grammar allows only
-  GET/POST/DELETE/UPDATE); responses to HEAD carry headers only and the
-  default test configuration answers `405` for HEAD, matching the official
-  tester.
+  GET/POST/DELETE); responses to HEAD carry headers only and the default test
+  configuration answers `405` for HEAD, matching the official tester.
 - One `epoll_wait` batch handles at most 10 events; level-triggered epoll
   delivers the rest on the next loop pass.
-- `UPDATE` is accepted by the configuration grammar but has no handler (501
-  before matching, or 405 if a location lists it).
+- Unknown HTTP methods (such as `UPDATE`, `PUT` or `PATCH`) are rejected by the
+  `method` directive and answered `501` when sent on the wire.
 - `204` from DELETE is built without `Date`/`Server` headers (status line and
   `Connection` only).
 - Access logs are opt-in at DEBUG level to keep load tests quiet.
