@@ -245,10 +245,12 @@ flowchart LR
     CP -->|"syntax/semantic error"| EXIT
 ```
 
-- **`main`** requires exactly one argument (the config file), reads it fully,
-  runs `Lexer` → `ConfigParser::parseConfig()`, rejects an empty config,
-  constructs `Server(configs)`, calls `init()` then `run()`. Any exception is
-  logged with `Logger::error` and exits 1.
+- **`main`** accepts zero or one argument: no argument uses
+  `config/default.conf`, one argument uses that config path, and more than one
+  is a usage error. It reads the file fully, runs
+  `Lexer` → `ConfigParser::parseConfig()`, rejects an empty config, constructs
+  `Server(configs)`, calls `init()` then `run()`. Any exception is logged with
+  `Logger::error` and exits 1.
 - **`Lexer`** scans characters: whitespace and `#` comments are skipped;
   `{ } ;` are tokens; words, numbers, paths (starting with `/` or containing
   `/`) and URLs are produced with line/column information for error messages.
