@@ -511,7 +511,7 @@ void Connection::logAccess(const HttpResponse& response) const
 		 << " " << (log_target_.empty() ? "-" : log_target_) << " "
 		 << (log_version_.empty() ? "-" : log_version_) << "\" "
 		 << response.getStatusCode() << " " << response.getBodySize();
-	Logger::info(line.str());
+	Logger::debug(line.str());
 }
 
 void Connection::sendResponse(HttpResponse& response)

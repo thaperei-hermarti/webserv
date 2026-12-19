@@ -23,6 +23,12 @@
 #include "server/StaticFileHandler.hpp"
 #include "server/UploadHandler.hpp"
 
+static bool isKnownMethod(const std::string& method)
+{
+	return method == "GET" || method == "HEAD" || method == "POST" ||
+		   method == "DELETE";
+}
+
 static bool isMethodAllowed(const std::vector<std::string>& allowed,
 							const std::string& method)
 {
@@ -81,6 +87,10 @@ Router& Router::operator=(const Router& other)
 
 HttpResponse Router::route(HttpRequest& request, ServerConfig& config)
 {
+	if (!isKnownMethod(request.getMethod()))
+	{
+		return ResponseBuilder::buildErrorResponse(501, config);
+	}
 	LocationConfig* location = config.matchLocation(request.getUri());
 	if (location == NULL)
 	{

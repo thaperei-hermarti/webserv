@@ -31,6 +31,8 @@
 namespace
 {
 const time_t CGI_TIMEOUT_SECONDS = 30;
+const time_t CGI_MAX_SECONDS = 60;
+const std::size_t CGI_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 
 std::string absolutePath(const std::string& path)
 {
@@ -465,6 +467,15 @@ void CgiHandler::readChildOutput()
 	{
 		output_buffer_.append(buffer, static_cast<std::size_t>(BYTES_READ));
 		last_progress_ = time(NULL);
+		if (output_buffer_.size() > CGI_MAX_OUTPUT_BYTES)
+		{
+			gateway_error_ = true;
+			stopChild();
+			closeInput();
+			closeOutput();
+			stdout_eof_ = true;
+			finish();
+		}
 		return;
 	}
 	if (BYTES_READ < 0)
@@ -515,7 +526,8 @@ void CgiHandler::writeChildInput()
 bool CgiHandler::isTimedOut(time_t now) const
 {
 	return !is_done_ && (now >= next_check_time_ ||
-						 now - last_progress_ >= CGI_TIMEOUT_SECONDS);
+						 now - last_progress_ >= CGI_TIMEOUT_SECONDS ||
+						 now - start_time_ >= CGI_MAX_SECONDS);
 }
 
 void CgiHandler::handleTimeout()
@@ -527,18 +539,11 @@ void CgiHandler::handleTimeout()
 	const time_t NOW = time(NULL);
 	next_check_time_ = NOW + 1;
 	checkChild();
-	if (NOW - last_progress_ >= CGI_TIMEOUT_SECONDS)
+	if (NOW - last_progress_ >= CGI_TIMEOUT_SECONDS ||
+		NOW - start_time_ >= CGI_MAX_SECONDS)
 	{
 		timed_out_ = true;
-		if (pid_ > 0)
-		{
-			kill(pid_, SIGKILL);
-			while (waitpid(pid_, &child_status_, 0) < 0 && errno == EINTR)
-			{
-			}
-			child_exited_ = true;
-			pid_ = -1;
-		}
+		stopChild();
 		closeInput();
 		closeOutput();
 		stdout_eof_ = true;
@@ -573,6 +578,19 @@ void CgiHandler::checkChild()
 			child_exited_ = true;
 			pid_ = -1;
 		}
+	}
+}
+
+void CgiHandler::stopChild()
+{
+	if (pid_ > 0)
+	{
+		kill(pid_, SIGKILL);
+		while (waitpid(pid_, &child_status_, 0) < 0 && errno == EINTR)
+		{
+		}
+		child_exited_ = true;
+		pid_ = -1;
 	}
 }
 
