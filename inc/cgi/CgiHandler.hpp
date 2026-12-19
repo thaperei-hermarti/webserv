@@ -64,6 +64,7 @@ class CgiHandler
 	void readChildOutput();
 	void writeChildInput();
 	void checkChild();
+	void stopChild();
 	void finish();
 	void fail(int status, const std::string& reason);
 	void closeInput();
