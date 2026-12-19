@@ -486,8 +486,7 @@ void ConfigParser::parseMethodDirective(LocationConfig& location)
 	while (peek().type_ != SEMICOLON)
 	{
 		const std::string VALUE = consumeValue("HTTP method").value_;
-		if (VALUE != "GET" && VALUE != "POST" && VALUE != "DELETE" &&
-			VALUE != "UPDATE")
+		if (VALUE != "GET" && VALUE != "POST" && VALUE != "DELETE")
 		{
 			throw std::runtime_error("Unsupported HTTP method '" + VALUE + "'");
 		}
