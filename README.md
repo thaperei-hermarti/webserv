@@ -76,6 +76,24 @@ With `config/default.conf` the server listens on port 8000:
 - `/cgi-bin/*.py` and `/cgi-bin/*.sh` — CGI examples in `cgi-bin/`, including
   `relative.sh`, which reads a sibling file through a relative path.
 
+With `config/multi_servers.conf`, one process serves three websites on distinct
+interfaces/ports (each `server` block has its own `root`):
+
+- `http://127.0.0.1:8080/` — main site from `www/` (assets, uploads, CGI,
+  redirect);
+- `http://127.0.0.1:8081/` — Site One from `www/site1/`;
+- `http://127.0.0.2:8081/` — Site Two from `www/site2/`.
+
+`config/isa.conf` demonstrates the same idea with three interfaces (`127.0.0.1`,
+`127.0.0.2`, `127.0.0.3`) on port `8080`. Invalid configurations fail cleanly:
+`config/error.conf` (nested location) and `config/duplicate_listen.conf` (two
+servers on one `interface:port`) are both rejected with an error and exit code
+`1`.
+
+To demonstrate the request body limit, `config/tester.conf` caps
+`POST /post_body` at 100 bytes: a shorter body succeeds and a longer one returns
+`413`.
+
 ### Configuration
 
 `config/grammar_spec.md` has the full EBNF grammar and duplicate rules. A
@@ -228,7 +246,7 @@ scripts/        dependency installer, hooks, git helpers
 config/         example configurations and grammar_spec.md
 cgi-bin/        sample CGI scripts (Python and shell)
 fixtures/tester/YoupiBanane/  tree used by the 42 tester
-www/            static site, gallery, uploads and error pages
+www/            static site, gallery, uploads, error pages and demo sites (site1/, site2/)
 ```
 
 ## Resources
