@@ -2,7 +2,8 @@
 
 Companion to `README.md` for the 42 defense: what the project is, how the code
 works, what to show, how to answer likely questions, and how to practise the
-live-modification step.
+live-modification step. Copy-paste commands for every evaluation-sheet item are
+in `EVALUATION.md`.
 
 The diagrams are Mermaid blocks: GitHub (and most Markdown viewers) render
 them; in a plain editor they are readable as structured text. Every section
@@ -30,6 +31,9 @@ make test-stress                            # 7 live scenarios, 32 assertions
 WEBSERV_LOG_LEVEL=DEBUG ./webserv config/default.conf   # startup + access logs
 ```
 
+For the evaluation-sheet walkthrough (config checks, curl commands, CGI error
+and timeout demos, port-conflict checks, siege, tester), open `EVALUATION.md`.
+
 ## 3. Repository map
 
 ```
@@ -50,6 +54,7 @@ src/cgi/CgiPipeEventHandler.cpp  reactor callbacks for the two CGI pipes
 src/logger/Logger.cpp        level-filtered stderr logger
 test/unit/                   GoogleTest suite mirroring src/
 scripts/stress/              reproducible live stress scenarios
+EVALUATION.md                command-by-command evaluation walkthrough
 config/                      example configurations + grammar_spec.md
 cgi-bin/                     sample CGI scripts
 fixtures/tester/             YoupiBanane tree for the 42 tester
@@ -878,6 +883,9 @@ hello world
 
 ## 11. Mapping to the evaluation checklist
 
+`EVALUATION.md` gives the exact commands and expected output for each item
+below.
+
 | Evaluation item | Where to show it |
 |---|---|
 | README first line, Description, Instructions, Resources + AI | `README.md` |
@@ -887,12 +895,12 @@ hello world
 | no `errno` after read/write | `grep -rn errno src/` → only `waitpid`, `accept`, epoll, `fcntl`, `unlink`, `readdir`, `getaddrinfo` |
 | compiles without relinking | run `make` twice; second says nothing to be done; `make re` works |
 | status codes | §8 table; `ResponseBuilder::statusReason`/`statusDetail` |
-| multiple interfaces/ports | `config/multi_servers.conf`: `www/` on `127.0.0.1:8080`, `www/site1/` on `127.0.0.1:8081`, `www/site2/` on `127.0.0.2:8081` (also `config/isa.conf`) |
+| multiple interfaces/ports | `config/multi_servers.conf`: `www/` on `127.0.0.1:8080`, `www/site1/` on `127.0.0.1:8081`, `www/site2/` on `127.0.0.2:8081` |
 | default error page | `config/default.conf` `error_page 404 www/error_pages/404.html` |
-| body limit | `curl -X POST --data ...` against `/post_body` (limit 100) or a server limit → `413` |
+| body limit | `curl -X POST --data ...` against `/post_body` (limit 100) in `config/default.conf` or `config/tester.conf` → `413` |
 | routes to different directories | `root` inside a `location` |
-| default file for directory | `index` |
-| accepted methods per route | `method GET POST DELETE`; `405` + `Allow` |
+| default file for directory | `index`; `GET /pages/` serves `www/pages/index.html` |
+| accepted methods per route | `method GET POST DELETE`; `DELETE /upload/<file>` `204` vs `DELETE /gallery/notes.txt` `405` + `Allow: GET` |
 | GET/POST/DELETE, upload/retrieve | `config/default.conf` + `/upload/...` |
 | browser: static site, wrong URL, list dir, redirect | `/`, `/nope`, `/gallery/`, `/go` |
 | duplicate listen → error | `config/duplicate_listen.conf`: two blocks on one port → `[ERROR] bind: ...`, exit 1 |

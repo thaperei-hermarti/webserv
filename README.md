@@ -59,6 +59,10 @@ The configuration file is the only argument. Relative paths in the file
 are resolved from the directory `webserv` is started in, so run it from the
 repository root with the shipped configs.
 
+For a command-by-command evaluation walkthrough (configuration checks, curl
+examples, CGI error/timeout demos, port conflicts, siege and the 42 tester),
+see `EVALUATION.md`.
+
 Logging goes to stderr through `Logger`: startup prints `[INFO] listening on
 host:port`; per-response access lines such as
 `[DEBUG] 127.0.0.1 "GET / HTTP/1.1" 200 1423` (status and body size) are
@@ -70,11 +74,17 @@ to choose the threshold: `WEBSERV_LOG_LEVEL=DEBUG` enables access logs and
 With `config/default.conf` the server listens on port 8000:
 
 - `http://localhost:8000/` — static site (`www/`);
+- `http://localhost:8000/pages/` — directory serves its default `index.html`;
 - `http://localhost:8000/gallery` — directory listing (`autoindex on`);
 - `http://localhost:8000/go` — `302` redirect to `/pages/about.html`;
 - `http://localhost:8000/upload` — `GET`/`POST`/`DELETE` against `www/uploads`;
+- `http://localhost:8000/post_body` — `POST` body limit of 100 bytes (`413`
+  above it);
 - `/cgi-bin/*.py` and `/cgi-bin/*.sh` — CGI examples in `cgi-bin/`, including
-  `relative.sh`, which reads a sibling file through a relative path.
+  `relative.sh`, which reads a sibling file through a relative path;
+- `DELETE /upload/<file>` removes an uploaded file (`204`), while
+  `DELETE /gallery/notes.txt` returns `405` because `/gallery` allows `GET`
+  only.
 
 With `config/multi_servers.conf`, one process serves three websites on distinct
 interfaces/ports (each `server` block has its own `root`):
@@ -84,15 +94,9 @@ interfaces/ports (each `server` block has its own `root`):
 - `http://127.0.0.1:8081/` — Site One from `www/site1/`;
 - `http://127.0.0.2:8081/` — Site Two from `www/site2/`.
 
-`config/isa.conf` demonstrates the same idea with three interfaces (`127.0.0.1`,
-`127.0.0.2`, `127.0.0.3`) on port `8080`. Invalid configurations fail cleanly:
-`config/error.conf` (nested location) and `config/duplicate_listen.conf` (two
-servers on one `interface:port`) are both rejected with an error and exit code
-`1`.
-
-To demonstrate the request body limit, `config/tester.conf` caps
-`POST /post_body` at 100 bytes: a shorter body succeeds and a longer one returns
-`413`.
+`config/duplicate_listen.conf` is an invalid listener example: two server blocks
+on the same `interface:port` are rejected with a bind error and exit code `1`
+(virtual hosts are not implemented).
 
 ### Configuration
 
