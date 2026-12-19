@@ -38,6 +38,7 @@ TEST(RouterTest, NoMatchingLocationReturnsNotFound)
 	location.path_ = "/api";
 	config.locations_.push_back(location);
 	HttpRequest request;
+	request.setMethod("GET");
 	request.setUri("/missing");
 
 	HttpResponse response = router.route(request, config);
@@ -119,6 +120,34 @@ TEST(RouterTest, DisallowedMethodReturns405AndAllowHeader)
 			  response.toString().find("\r\nAllow: GET\r\n"));
 	EXPECT_NE(std::string::npos,
 			  response.toString().find("<h1>405 Method Not Allowed</h1>"));
+}
+
+// Scenario: the request uses a method the server does not implement.
+//   Given : location "/assets" allowing GET
+//   When  : a PUT or an invented method is routed
+//   Then  : the router answers 501 Not Implemented
+TEST(RouterTest, UnknownMethodReturns501)
+{
+	Router router;
+	ServerConfig config;
+	LocationConfig location;
+	location.path_ = "/assets";
+	location.root_ = "www";
+	location.allowed_methods_.clear();
+	location.allowed_methods_.push_back("GET");
+	config.locations_.push_back(location);
+	HttpRequest put;
+	put.setMethod("PUT");
+	put.setUri("/assets/style.css");
+	HttpRequest invented;
+	invented.setMethod("FOO");
+	invented.setUri("/assets/style.css");
+
+	HttpResponse response = router.route(put, config);
+	EXPECT_EQ(501, response.getStatusCode());
+	EXPECT_NE(std::string::npos,
+			  response.toString().find("HTTP/1.1 501 Not Implemented\r\n"));
+	EXPECT_EQ(501, router.route(invented, config).getStatusCode());
 }
 
 // Scenario: a directory has no index and autoindex is disabled.

@@ -147,6 +147,8 @@ static std::string statusReason(int code)
 			return "Payload Too Large";
 		case 500:
 			return "Internal Server Error";
+		case 501:
+			return "Not Implemented";
 		case 502:
 			return "Bad Gateway";
 		case 504:
@@ -173,6 +175,8 @@ static std::string statusDetail(int code)
 			return "The request body is larger than the server allows.";
 		case 500:
 			return "The server encountered an unexpected condition.";
+		case 501:
+			return "The server does not support the requested method.";
 		case 502:
 			return "The server received an invalid response from an upstream "
 				   "program.";
