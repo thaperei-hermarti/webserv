@@ -208,6 +208,9 @@ its listening socket; the acceptor registers itself on the reactor for `READ`.
    asked for it or the request was malformed. At EOF, the connection is
    closed; if a response is still queued, it is flushed first.
 
+A fuller presentation guide for the defense (component-by-component explanation,
+likely questions, live-modification recipes) is in `DEFENSE.md`.
+
 Useful live-modification exercises: add a `location /about { return 301
 /pages/about.html; }` block to `config/default.conf` and test it with `curl
 -i`; change the default idle or header timeout in `ServerConfig`'s constructor
